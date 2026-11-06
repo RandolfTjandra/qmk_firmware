@@ -16,5 +16,8 @@ void render_layer_state(void) {
         case 3:
             oled_write_raw_P(layer3_img, sizeof(layer3_img));
             break;
+        case 4:
+            oled_write_raw_P(layer4_img, sizeof(layer4_img));
+            break;
     }
 }
