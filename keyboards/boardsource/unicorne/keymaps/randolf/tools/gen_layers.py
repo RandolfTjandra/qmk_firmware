@@ -85,8 +85,8 @@ s = p.read_text()
 for i, g in enumerate(grids):
     b = to_bytes(g)
     lines = ',\n'.join('    ' + ', '.join(f'0x{v:02x}' for v in b[k:k + 16]) for k in range(0, 512, 16))
-    s, n = re.subn(rf'(static const char PROGMEM layer{i}_img\[\] = \{{\n).*?(\n\}};)',
-                   lambda m: m.group(1) + lines + m.group(2), s, flags=re.S)
+    s, n = re.subn(rf'(static const char PROGMEM layer{i}_img\[\] = \{{).*?(\}};)',
+                   lambda m: m.group(1) + '\n' + lines + '\n' + m.group(2), s, flags=re.S)
     assert n == 1, f'layer{i}_img not found in {p}'
 p.write_text(s)
 print(f'wrote {len(grids)} layer screens to {p}')
