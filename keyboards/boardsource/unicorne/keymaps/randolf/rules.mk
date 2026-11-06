@@ -1,1 +1,1 @@
-SRC += glitch.c oled_user.c
+SRC += glitch.c mod_icons.c oled_user.c
