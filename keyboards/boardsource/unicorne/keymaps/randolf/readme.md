@@ -82,8 +82,8 @@ drawn for the portrait view from your seat; in the editor's landscape
 view, left = top of the screen.
 - `randolf_logo_katakana.h`: main logo, Chiikawa + ランドルフ written vertically.
 - `randolf_idcard.h`: ID card: Chiikawa, `RT-01`, a QR code to
-  HTTPS://GITHUB.COM/RANDOLFTJANDRA, and a binary barcode spelling "RT"
-  (thick = 1, thin = 0: `1 | 10010 | 10100 | 1` = start, R, T, end).
+  HTTPS://GITHUB.COM/RANDOLFTJANDRA, and 蘭 at the bottom (30x30 pixel-font
+  style: 2px verticals, 1px horizontals).
   The QR is uppercase so it fits as a 25x25 code (`qrencode -l L -m 0 -t ASCII`).
 - `randolf_logo_signature.h`: the older landscape signature + Chiikawa logo.
   To use it as the main logo, include it in `oled_user.c` and point
