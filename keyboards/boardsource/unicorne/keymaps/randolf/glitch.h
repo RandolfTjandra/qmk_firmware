@@ -22,6 +22,19 @@
 
 void glitch_seed(uint32_t seed);
 
+// Start a milder glitch burst right now, lasting ms (e.g. on a layer change).
+void glitch_burst(uint32_t now, uint16_t ms);
+
+// Start a transition right now: the screen dissolves into streaks and comes out as the
+// image passed to glitch_render() from now on; from is the image being left.
+void glitch_transition(uint32_t now, uint16_t ms, const uint8_t *from);
+
+// Random number in [lo, hi], from the glitch engine's generator.
+uint32_t glitch_random(uint32_t lo, uint32_t hi);
+
+// True while a burst (or transition) is running.
+bool glitch_active(void);
+
 // Writes the current frame into buf. Returns true when buf changed.
 // allow_glitch=false holds the clean logo (e.g. while idle, so the screen can time out).
 bool glitch_render(uint8_t *buf, const uint8_t *logo, uint32_t now, bool allow_glitch);

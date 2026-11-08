@@ -53,15 +53,53 @@ The mod icons are drawn in `mod_icons.c` (10x10 bitmaps, drawn upright).
 Their position is `MOD_ICONS_TOP` / `MOD_ICONS_LEFT` in `mod_icons.h`; if you
 move the layer title with `TOP`, move the icons too.
 
-### Right screen: logo + glitch
+### Left screen: WPM graph
 
-- `randolf_logo.h`: the signature + Chiikawa face, as 4 rows of 128 raw bytes
-  (decimal). To edit, paste the array into a raw OLED editor, draw, and paste
-  the result back.
-- `glitch.c` / `glitch.h`: the glitch effect. Timings (gap between bursts,
-  burst length, frame speed) are `#define`s at the top of `glitch.h`.
-- It only glitches if you typed in the last 30 s (`GLITCH_IDLE_MS` in
-  `oled_user.c`), so the screen can still time out.
+`wpm_graph.c` draws a scrolling typing-speed graph above the layer number
+(QMK's `WPM_ENABLE` in `rules.mk`). One column per sample, newest on the
+right. Settings:
+- `WPM_SAMPLE_MS` in `oled_user.c`: time per column (1 s, so ~23 s of history).
+- `WPM_GRAPH_TOP` / `_H` / `_LEFT` / `_W` / `_MAX` in `wpm_graph.h`: position,
+  size (columns 8-30, lined up with the title and icons) and the WPM at the
+  top of the graph (120).
+
+The left screen also glitches briefly when you change layers
+(`LAYER_GLITCH_MS` in `oled_user.c`, a milder glitch than the right side).
+
+### Right screen: logo, ID card, glitch
+
+The right screen shows the main logo, and while you're typing it now and
+then dissolves into the "ID card" screen and back:
+- 15-30 s on the main logo, 8-15 s on the ID card, 0.7 s transition
+  (`SWAP_MAIN_MS`, `SWAP_ALT_MS`, `SWAP_TRANSITION_MS` in `oled_user.c`).
+- After 30 s without typing (`GLITCH_IDLE_MS`) it goes back to the main
+  logo and stops glitching, so the screen can still time out. The swap
+  timer only counts while you're typing.
+
+Images, each 4 rows of 128 raw bytes (decimal). To edit one, paste the
+array into a raw OLED editor, draw, and paste the result back. These are
+drawn for the portrait view from your seat; in the editor's landscape
+view, left = top of the screen.
+- `randolf_logo_katakana.h`: main logo, Chiikawa + ランドルフ written vertically.
+- `randolf_idcard.h`: ID card: Chiikawa, `RT-01`, a QR code to
+  HTTPS://GITHUB.COM/RANDOLFTJANDRA, and a binary barcode spelling "RT"
+  (thick = 1, thin = 0: `1 | 10010 | 10100 | 1` = start, R, T, end).
+  The QR is uppercase so it fits as a 25x25 code (`qrencode -l L -m 0 -t ASCII`).
+- `randolf_logo_signature.h`: the older landscape signature + Chiikawa logo.
+  To use it as the main logo, include it in `oled_user.c` and point
+  `RIGHT_MAIN` at `randolf_logo_signature`.
+- `randolf_logo.h`: same as the signature file; no longer used by the build.
+
+Glitch effect (`glitch.c` / `glitch.h`), used by both screens:
+- Done in the portrait view, so slices slip sideways from where you sit,
+  like a bad video signal.
+- Each burst follows an intensity curve: light jitter, then medium slips,
+  ghosts and bands pushed up or down the screen, one or two heavy frames
+  (the picture shatters into displaced and missing blocks) in the middle,
+  then settling back.
+- Swaps between images use a streak dissolve.
+- Timings (gap between bursts, burst length, frame speed) are `#define`s at
+  the top of `glitch.h`.
 
 ### Firmware files
 
