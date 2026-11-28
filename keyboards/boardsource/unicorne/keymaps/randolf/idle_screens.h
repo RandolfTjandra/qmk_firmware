@@ -13,7 +13,7 @@ enum {
     IDLE_SYNTH,    // synthwave: striped sun, scrolling grid, stars
     IDLE_NEON,     // neon-tube sign with a bad tube
     IDLE_RAIN,     // katakana rain that resolves into ランドルフ
-    IDLE_HANKO,    // ランドルフ stamped as a seal
+    IDLE_HANKO,    // ランドルフ stamped as a seal, glitching apart and re-stamping
     IDLE_REACTIVE, // echo trail + level meter driven by your typing
     IDLE_SCREENS
 };

@@ -595,11 +595,35 @@ static void hanko_scaled(int s100, int dither) { // seal zoomed about (16, 64), 
         }
 }
 
+#define HK_STAMP 35  // frames: blank paper, the seal comes down, shake, ink settles
+#define HK_HOLD 150  // frames the finished seal holds (7.5 s)
+#define HK_GLITCH 12 // frames it takes to glitch apart before the next stamp
+
+// The seal tearing apart like a bad signal: bands of rows slip sideways, more and more
+// drop out, and it thins to nothing. g = 0..HK_GLITCH-1.
+static void hanko_glitch(int g) {
+    int max_d = 1 + g / 2, drop = g * 6; // drop: % of bands missing
+    for (int r = 0, band = 0; r < H; band++) {
+        uint32_t h  = hash((uint32_t)(band * 977 + g * 131 + 7));
+        int      bh = 2 + (int)(h % 7), d = (int)(h >> 8) % (2 * max_d + 1) - max_d;
+        bool     gone = (int)((h >> 16) % 100) < drop;
+        for (int k = 0; k < bh && r < H; k++, r++) {
+            cv[r] = gone ? 0 : sh(hanko_seal[r], d);
+            if (g >= HK_GLITCH - 4) cv[r] &= dither_mask(r, 16 - (g - (HK_GLITCH - 4) + 1) * 4); // fading out
+        }
+    }
+}
+
 static void screen_hanko(const idle_in_t *in) {
-    static const uint8_t  desc[4][2]  = {{135, 2}, {122, 4}, {112, 6}, {105, 9}};
-    static const int8_t   shake[5][2] = {{1, 2}, {-1, -1}, {1, 1}, {0, -1}, {0, 0}};
+    static const uint8_t desc[4][2]  = {{135, 2}, {122, 4}, {112, 6}, {105, 9}};
+    static const int8_t  shake[5][2] = {{1, 2}, {-1, -1}, {1, 1}, {0, -1}, {0, 0}};
     memset(cv, 0, sizeof(cv));
-    int f = in->rest ? 1000 : (int)(in->t / FRAME_MS);
+    // stamp, hold, glitch apart, repeat; holds still on the finished seal when resting
+    int f = in->rest ? HK_STAMP : (int)((in->t / FRAME_MS) % (HK_STAMP + HK_HOLD + HK_GLITCH));
+    if (f >= HK_STAMP + HK_HOLD) {
+        hanko_glitch(f - HK_STAMP - HK_HOLD);
+        return;
+    }
     if (f < 14) return; // a moment of blank paper
     f -= 14;
     if (f < 4) { // the seal comes down
