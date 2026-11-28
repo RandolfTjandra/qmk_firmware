@@ -12,7 +12,7 @@
 #define FRAME_MS 50
 
 static uint32_t cv[H];   // the canvas
-static uint32_t logo[H]; // the katakana logo, upright (face in rows 0..29, ランドルフ below)
+static uint32_t logo[H]; // the katakana logo, upright (face in rows 0..32, ランドルフ below)
 
 // ---------------------------------------------------------------- canvas helpers
 
@@ -121,13 +121,13 @@ static void text(const char *str, int top, int s, int cx, bool on) {
 
 #define EYE_TOP 11
 enum { EYE_OPEN, EYE_HALF, EYE_SHUT, EYE_HAPPY };
-static const uint8_t eyes[4][6] = { // 4 wide, bit j = column j
-    {0x6, 0x9, 0x9, 0xF, 0x9, 0x6}, // open
-    {0x0, 0x0, 0x0, 0xF, 0x9, 0x6}, // half (drowsy / mid-blink)
-    {0x0, 0x0, 0x0, 0x9, 0x6, 0x0}, // shut, relaxed
-    {0x0, 0x6, 0x9, 0x9, 0x0, 0x0}, // happy ^ ^
+static const uint8_t eyes[4][4] = { // 4x4, bit j = column j
+    {0x6, 0xB, 0xD, 0x6}, // open:  .##. ##.# #.## .##.
+    {0x0, 0xF, 0xD, 0x6}, // half:  lid closed over the top
+    {0x0, 0x0, 0x9, 0x6}, // shut:  a relaxed curve
+    {0x0, 0x6, 0x9, 0x0}, // happy: ^
 };
-static const uint8_t eye_cols[2] = {8, 21};
+static const uint8_t eye_cols[2] = {10, 18};
 
 typedef struct {
     uint8_t eye, frames;
@@ -166,8 +166,10 @@ static bool face_seq(const face_step_t *seq, int n, uint32_t f, bool loop, face_
 
 static void draw_eye(int which, uint8_t eye, int dx, int jitter) {
     int ec = eye_cols[which] + jitter;
-    for (int r = EYE_TOP; r < EYE_TOP + 6; r++) cv[r] &= ~span(ec - 1, ec + 4); // 1px margin for glances
-    for (int i = 0; i < 6; i++) cv[EYE_TOP + i] |= sh(eyes[eye][i], ec + dx);
+    for (int i = 0; i < 4; i++) { // clear just the eye's own box, then draw (glances may overlap its edge)
+        cv[EYE_TOP + i] &= ~span(ec, ec + 3);
+        cv[EYE_TOP + i] |= sh(eyes[eye][i], ec + dx);
+    }
 }
 
 static void sleep_extras(uint32_t f) { // f = frames asleep
@@ -180,17 +182,17 @@ static void sleep_extras(uint32_t f) { // f = frames asleep
         if (ph < 15) {
             static const int8_t sp[8][2] = {{-2, 0}, {2, 0}, {0, -2}, {0, 2}, {-1, -1}, {1, 1}, {-1, 1}, {1, -1}};
             for (int i = 0; i < 8; i++)
-                if ((sp[i][0] + sp[i][1] + (int)ph) % 2 == 0) set(19 + sp[i][1], 22 + sp[i][0]);
+                if ((sp[i][0] + sp[i][1] + (int)ph) % 2 == 0) set(21 + sp[i][1], 19 + sp[i][0]);
         }
     }
     if (size == 1)
-        for (int i = 0; i < 3; i++) cv[21 + i] |= sh(b1[i], 18);
+        for (int i = 0; i < 3; i++) cv[18 + i] |= sh(b1[i], 20); // beside the mouth
     if (size == 2)
-        for (int i = 0; i < 5; i++) cv[20 + i] |= sh(b2[i], 17);
+        for (int i = 0; i < 5; i++) cv[17 + i] |= sh(b2[i], 19);
     uint32_t age = f % 30; // a small z drifting up
     if (age < 22) {
-        int r = 13 - (int)age / 5;
-        cv[r] |= sh(0x7, 26), cv[r + 1] |= sh(0x2, 26), cv[r + 2] |= sh(0x7, 26);
+        int r = 8 - (int)age / 5; // beside the right ear
+        cv[r] |= sh(0x7, 29), cv[r + 1] |= sh(0x2, 29), cv[r + 2] |= sh(0x7, 29);
     }
 }
 
@@ -219,8 +221,8 @@ static void face_draw(const idle_in_t *in, int force_eye, int jitter) {
     for (int i = 0; i < 2; i++) draw_eye(i, s.eye, s.dx, jitter);
 }
 
-static void draw_face(int jitter) { // the logo's face rows (0..29)
-    for (int r = 0; r < 30; r++) cv[r] |= sh(logo[r], jitter);
+static void draw_face(int jitter) { // the logo's face rows (0..32)
+    for (int r = 0; r < 33; r++) cv[r] |= sh(logo[r], jitter);
 }
 
 // ---------------------------------------------------------------- 0: Chiikawa
@@ -651,10 +653,10 @@ static void screen_reactive(const idle_in_t *in) {
     uint32_t name_mask = span(0, RX_VU_C0 - 2);
     for (int k = n_echo; k >= 1; k--) { // echoes: left edges, lagging behind the kicks
         int off = (hist[k * 2 > 7 ? 7 : k * 2] + 128) / 256 - 3 * k;
-        for (int r = 30; r < H; r++) cv[r] |= sh(logo[r] & ~(logo[r] << 1), off) & span(0, W - 1);
+        for (int r = 33; r < H; r++) cv[r] |= sh(logo[r] & ~(logo[r] << 1), off) & span(0, W - 1);
     }
     int off0 = (hist[0] + 128) / 256;
-    for (int r = 30; r < H; r++) {
+    for (int r = 33; r < H; r++) {
         uint32_t v = sh(logo[r], off0);
         cv[r] &= ~((v | v << 1 | v >> 1) & name_mask);
         cv[r] |= v & name_mask;
