@@ -202,14 +202,23 @@ static void render_secondary(void) {
             glitch_transition(now, SWAP_TRANSITION_MS, snap);
             next_swap = now + SWAP_TRANSITION_MS + glitch_random(SWAP_MAIN_MS);
         } else {
+            // Most screens swap to the ID card on a timer. Pachinko only goes to it once a
+            // round's result has played, and starts a fresh round when the card leaves.
+            bool timed = on_card || idle_card_on_timer(shown_screen);
             if (!active && on_card) {
                 next_swap = now; // going idle: head back to the idle screen before the screen times out
-            } else if (!active) {
+            } else if (!active || !timed) {
                 next_swap = now + glitch_random(SWAP_MAIN_MS); // the swap timer only runs while typing
             }
-            if ((int32_t)(now - next_swap) >= 0) {
+            bool swap = timed && (int32_t)(now - next_swap) >= 0;
+            if (!on_card && active && idle_wants_card(shown_screen)) swap = true;
+            if (swap) {
                 memcpy(snap, on_card ? RIGHT_ALT : frame, GLITCH_BUF_SIZE);
                 on_card = !on_card;
+                if (!on_card) { // back from the card: pachinko starts its next round now
+                    idle_resume(shown_screen);
+                    idle_render(shown_screen, &in, frame);
+                }
                 glitch_transition(now, SWAP_TRANSITION_MS, snap);
                 next_swap = now + SWAP_TRANSITION_MS + (on_card ? glitch_random(SWAP_ALT_MS) : glitch_random(SWAP_MAIN_MS));
             }

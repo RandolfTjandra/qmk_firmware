@@ -959,7 +959,7 @@ static void screen_scope(const idle_in_t *in) {
 
 #define PK_BALLS 8
 #define PK_JACK 2
-#define PK_ROUND 300 // frames per round (15 s)
+#define PK_ROUND 340 // longest a round can run (17 s); a result usually ends it sooner
 #define PK_REACH 120 // round phase when the "reach" ball is launched
 #define PK_SHOW 60   // frames the result shows
 typedef struct {
@@ -971,8 +971,10 @@ static ball_t        pk_balls[PK_BALLS];
 static uint8_t       pk_result = PK_NONE; // what the round ended in
 static int           pk_result_at;
 static bool          pk_will_win; // decided when the reach ball launches
-static uint32_t      pk_f = 0;
-static bool          pk_init = false;
+static int           pk_f = 0;            // frame within the round
+static uint32_t      pk_last_t = 0;
+static bool          pk_held = false;     // result done: frozen until the ID card has been and gone
+static bool          pk_card = false;     // asks for the ID card (read by idle_wants_card)
 static const uint8_t pk_walls[6] = {0, 6, 12, 19, 25, 31};
 
 static bool pk_pin(int c, int r) {
@@ -991,11 +993,11 @@ static void pk_launch(bool reach) {
         }
 }
 
-static void pk_step(uint32_t f) {
-    int ph = (int)(f % PK_ROUND);
-    if (ph == 0) pk_reset(); // new round
+static void pk_new_round(void) { pk_reset(), pk_f = 0, pk_held = false, pk_card = false; }
+
+static void pk_step(int ph) {
     if (pk_result == PK_NONE) {
-        if (ph == PK_REACH) pk_will_win = rnd() % 4 == 0, pk_launch(true); // 1 in 4 reach balls win
+        if (ph == PK_REACH) pk_will_win = (rnd() >> 16) % 4 == 0, pk_launch(true); // 1 in 4 reach balls win
         else if (ph % 18 == 0 && ph < PK_REACH) pk_launch(false);
     }
     for (int i = 0; i < PK_BALLS; i++) {
@@ -1019,23 +1021,25 @@ static void pk_step(uint32_t f) {
         if (b->y > 104) b->vx = 0; // in a slot: stays in its lane
         if (b->y > 120) {
             bool jack = b->x > pk_walls[PK_JACK] && b->x < pk_walls[PK_JACK + 1];
-            if (!b->reach && jack && rnd() % 12) jack = false; // a stray ball in the slot only wins 1 time in 12
+            if (!b->reach && jack && (rnd() >> 16) % 12) jack = false; // a stray ball in the slot only wins 1 time in 12
             if (pk_result == PK_NONE && (jack || b->reach)) pk_result = jack ? PK_WIN : PK_MISS, pk_result_at = ph;
             b->live = false;
         }
     }
-    if (pk_result != PK_NONE && ph - pk_result_at >= PK_SHOW) pk_reset(), pk_result = PK_NONE;
+    if (pk_result == PK_WIN && ph - pk_result_at >= PK_SHOW - 1) pk_held = true, pk_card = true; // 大当り played: the ID card's turn
 }
 
 static void screen_pachinko(const idle_in_t *in) {
-    uint32_t f = in->t / FRAME_MS;
-    if (!pk_init || f < pk_f) pk_reset(), pk_f = 0, pk_init = true;
-    if (in->rest) pk_reset();
-    else {
-        if (f - pk_f > PK_ROUND) pk_f = f - (f % PK_ROUND); // back from a rest: start a fresh round
-        while (pk_f <= f) pk_step(pk_f++);
+    // One step per frame drawn (not by the clock), so it pauses while the ID card is up.
+    if (in->t < pk_last_t || in->rest) pk_new_round(); // screen just shown, or resting: fresh round
+    pk_last_t = in->t;
+    if (!in->rest && !pk_held) {
+        pk_step(pk_f);
+        bool missed = pk_result == PK_MISS && pk_f - pk_result_at >= PK_SHOW - 1; // 残念: straight on to the next round
+        if (++pk_f >= PK_ROUND || missed) pk_new_round();                             // (or a round that never got a result)
     }
-    int ph = (int)(f % PK_ROUND);
+    int      ph = pk_held ? pk_result_at + PK_SHOW - 1 : pk_f;
+    uint32_t f  = in->t / FRAME_MS;
     memset(cv, 0, sizeof(cv));
     for (int i = 0, x = 1; i < 5; x += kana7_wh[i][0], i++) glyph16(kana7[i], kana7_wh[i][1], 3, x, true); // title
     for (int r = 26; r <= 97; r += 8)
@@ -1044,7 +1048,7 @@ static void screen_pachinko(const idle_in_t *in) {
     for (int r = 104; r < 124; r++)
         for (int k = 0; k < 6; k++) set(pk_walls[k], r);
     cv[124] = 0xFFFFFFFFu;
-    if (!in->rest && (f / 5) % 2) cv[121] |= span(pk_walls[PK_JACK] + 2, pk_walls[PK_JACK + 1] - 2); // jackpot slot blinks
+    if (!in->rest && !pk_held && (f / 5) % 2) cv[121] |= span(pk_walls[PK_JACK] + 2, pk_walls[PK_JACK + 1] - 2); // jackpot slot blinks
     for (int i = 0; i < PK_BALLS; i++)
         if (pk_balls[i].live) {
             int bx = (int)pk_balls[i].x, by = (int)pk_balls[i].y;
@@ -1078,6 +1082,18 @@ static void screen_pachinko(const idle_in_t *in) {
 }
 
 // ---------------------------------------------------------------- entry points
+
+bool idle_card_on_timer(uint8_t screen) { return screen != IDLE_PACHINKO; }
+
+bool idle_wants_card(uint8_t screen) {
+    if (screen != IDLE_PACHINKO || !pk_card) return false;
+    pk_card = false;
+    return true;
+}
+
+void idle_resume(uint8_t screen) {
+    if (screen == IDLE_PACHINKO) pk_new_round();
+}
 
 void idle_seed(uint32_t seed) { rng ^= hash(seed) | 1; }
 

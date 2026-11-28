@@ -37,6 +37,13 @@ typedef struct {
 // Call once with the katakana logo (raw 512-byte buffer); its art is reused by most screens.
 void idle_init(const uint8_t *logo);
 
+// The ID card normally swaps in on a timer. Pachinko instead asks for it right after a
+// 大当り has played (idle_wants_card returns true once), and holds still until
+// idle_resume() is called as the card goes away; then it starts a fresh round.
+bool idle_card_on_timer(uint8_t screen);
+bool idle_wants_card(uint8_t screen);
+void idle_resume(uint8_t screen);
+
 // Mix some entropy into the random screens (rain, sakura, pachinko), e.g. the time.
 void idle_seed(uint32_t seed);
 
