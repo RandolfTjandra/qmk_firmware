@@ -695,7 +695,391 @@ static void screen_reactive(const idle_in_t *in) {
     if (peak > 5) cv[RX_VU_BOT - peak * span_r / 256] |= span(RX_VU_C0, RX_VU_C1);
 }
 
+// ---------------------------------------------------------------- shared: sine, small glyphs
+
+static const int8_t sin_q[65] = {0, 3, 6, 9, 12, 16, 19, 22, 25, 28, 31, 34, 37, 40, 43, 46, 49, 51, 54, 57, 60, 63, 65, 68, 71, 73, 76, 78, 81, 83, 85, 88, 90, 92, 94, 96, 98, 100, 102, 104, 106, 107, 109, 111, 112, 113, 115, 116, 117, 118, 120, 121, 122, 122, 123, 124, 125, 125, 126, 126, 126, 127, 127, 127, 127};
+
+static float fsin(float x) { // sine from a 256-step table; plenty for 32x128 pixels
+    int a = (int)(x * 40.743665f);  // 256 / 2pi
+    a &= 255;
+    int q = a >> 6, i = a & 63;
+    int v = (q & 1) ? sin_q[64 - i] : sin_q[i];
+    return (q & 2 ? -v : v) / 127.0f;
+}
+static float fcos(float x) { return fsin(x + 1.5707963f); }
+
+static void glyph16(const uint16_t *rows, int h, int top, int left, bool on) {
+    for (int y = 0; y < h; y++) {
+        int r = top + y;
+        if (r < 0 || r >= H) continue;
+        uint32_t m = sh(rows[y], left);
+        if (on) cv[r] |= m;
+        else cv[r] &= ~m;
+    }
+}
+
+static int kana_column(int top, int left) { // ランドルフ in 7px kana, stacked; returns the row after
+    for (int i = 0; i < 5; i++) {
+        glyph16(kana7[i], kana7_wh[i][1], top, left + (7 - kana7_wh[i][0]) / 2, true);
+        top += kana7_wh[i][1] + 2;
+    }
+    return top;
+}
+
+static float frnd(void) { return (rnd() & 0xFFFF) / 65536.0f; }
+
+// ---------------------------------------------------------------- 8: cassette
+
+static void cassette_reel(int cy, float amt, uint32_t f) {
+    float rad = 2.5f + amt * 2.4f;
+    for (int a = 0; a < 360; a += 10) {
+        float rr = a * 0.0174533f;
+        set((int)(20.5f + rad * fcos(rr)), (int)(cy + rad * fsin(rr) + 0.5f));
+    }
+    float spin = f * (0.45f + 0.4f * (1 - amt));
+    for (int k = 0; k < 3; k++) {
+        float ang = spin + k * 2.094f;
+        set((int)(20.5f + 1.6f * fcos(ang)), (int)(cy + 1.6f * fsin(ang) + 0.5f));
+    }
+    set(20, cy);
+}
+
+static void screen_cassette(const idle_in_t *in) {
+    const int T = 4, B = 123;
+    uint32_t  f = in->rest ? 0 : (in->t / FRAME_MS) % 280;
+    memset(cv, 0, sizeof(cv));
+    for (int r = T + 2; r <= B - 2; r++) set(1, r), set(30, r); // shell with rounded corners
+    for (int c = 3; c <= 28; c++) set(c, T), set(c, B);
+    set(2, T + 1), set(29, T + 1), set(2, B - 1), set(29, B - 1);
+    for (int c = 4; c <= 27; c++) set(c, T + 4), set(c, B - 14); // label
+    for (int r = T + 4; r <= B - 14; r++) set(4, r), set(27, r);
+    kana_column(T + 8, 6);
+    int side = (f % 280) < 140 ? 0 : 1;
+    glyph16(side_ab[side], side_ab_wh[side][1], 66, 7, true);
+    for (int r = T + 8; r <= B - 18; r++) set(15, r), set(25, r); // tape window
+    for (int c = 15; c <= 25; c++) set(c, T + 8), set(c, B - 18);
+    float prog = (f % 140) / 140.0f;
+    cassette_reel(30, 1 - prog, f), cassette_reel(88, prog, f);
+    int y0 = (int)(30 + 2.5f + (1 - prog) * 2.4f), y1 = (int)(88 - 2.5f - prog * 2.4f);
+    for (int r = y0; r < y1; r++) set(23 + ((r + (int)f) % 6 == 0), r); // tape running between the reels
+    set(8, B - 7), set(23, B - 7);
+    for (int c = 12; c <= 19; c++) set(c, B - 5);
+    int g = (int)(f % 140) - 132; // end of a side: squash flat with slips, flip over
+    if (!in->rest && f >= 132 && g >= 0 && g < 16) {
+        static uint32_t keep[H];
+        memcpy(keep, cv, sizeof(cv));
+        float sq = (g < 8 ? 8 - g : g - 8) / 8.0f;
+        if (sq < 0.06f) sq = 0.06f;
+        for (int r = 0; r < H; r++) {
+            int sr = (int)(64 + (r - 64) / sq);
+            int d  = (g % 2) ? (int)(hash((uint32_t)(f * 131 + r)) % 7) - 3 : 0;
+            cv[r]  = (sr >= 0 && sr < H) ? sh(keep[sr], d) : 0;
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 9: Chiikawa's day
+
+static void screen_day(const idle_in_t *in) {
+    static const int8_t wave_up[4][2] = {{22, 19}, {23, 18}, {24, 17}, {24, 16}}, wave_dn[4][2] = {{22, 19}, {23, 18}, {25, 17}, {26, 17}};
+    int f = in->rest ? 120 : (int)((in->t / FRAME_MS) % 300);
+    memset(cv, 0, sizeof(cv));
+    for (int r = 33; r <= 118; r++) cv[r - 31] |= logo[r]; // name at the top
+    for (int c = 0; c < W; c++)
+        if (c % 3 != 2) set(c, 124); // ground
+
+    uint32_t body[29]; // the drawing: logo rows 2..30, columns 3..28 -> grid columns 0..25
+    for (int r = 0; r < 29; r++) body[r] = logo[r + 2] >> 3;
+    const uint32_t eyes_m = span(7, 10) | span(15, 18);
+    float          x;
+    bool           walking;
+    if (f < 45) x = -26 + f * 28 / 45.0f, walking = true;
+    else if (f < 255) x = 2, walking = false;
+    else x = 2 + (f - 255) * 30 / 45.0f, walking = true;
+    int bob = 0;
+    if (walking) { // waddle: one foot lifts at a time
+        int      step = (f / 4) % 2;
+        uint32_t m    = step ? span(0, 10) : span(15, 25);
+        bob           = step;
+        for (int r = 26; r < 29; r++) body[r - 1] |= body[r] & m, body[r] &= ~m;
+    }
+    bool shut = in->rest || (((f >= 60 && f < 95) || (f >= 160 && f < 175) || (f >= 230 && f < 255)) && f % 30 < 2); // blinks
+    if (!in->rest && f >= 95 && f < 160) // looks up at the shooting star
+        for (int r = 9; r <= 12; r++) body[r - 1] |= body[r] & eyes_m, body[r] &= ~eyes_m;
+    if (shut) {
+        for (int r = 9; r <= 12; r++) body[r] &= ~eyes_m;
+        body[12] |= eyes_m;
+    }
+    if (!in->rest && f >= 175 && f < 230) { // waves
+        body[20] &= ~(1u << 21), body[21] &= ~(1u << 21);
+        const int8_t(*w)[2] = (f / 5) % 2 ? wave_up : wave_dn;
+        for (int i = 0; i < 4; i++) body[w[i][1]] |= 1u << w[i][0];
+    }
+    int top = 124 - 29 - bob;
+    for (int r = 0; r < 29; r++) cv[top + r] |= sh(body[r], (int)(x < 0 ? x - 0.999f : x));
+    if (!in->rest && f >= 90 && f < 160) { // shooting star
+        float sx = 36 - (f - 90) * 0.7f, sy = 2 + (f - 90) * 0.35f;
+        set((int)sx, (int)sy - 1), set((int)sx - 1, (int)sy), set((int)sx, (int)sy), set((int)sx + 1, (int)sy), set((int)sx, (int)sy + 1);
+        for (int k = 1; k < 7; k++) set((int)(sx + k * 1.3f), (int)(sy - k * 0.6f));
+    }
+}
+
+// ---------------------------------------------------------------- 10: sakura fall
+
+#define SK_MAX 90
+typedef struct {
+    float   x, y, ph;
+    uint8_t kind;
+} petal_t;
+static petal_t  petals[SK_MAX];
+static uint8_t  sk_n = 0, pile[W];
+static uint32_t sk_f = 0;
+static bool     sk_init = false;
+
+static void sk_add(float x, float y) {
+    if (sk_n < SK_MAX) petals[sk_n++] = (petal_t){x, y, frnd() * 6.28f, (uint8_t)(rnd() % 4)};
+}
+
+static void sk_step(uint32_t f) {
+    int  ph   = (int)(f % 240);
+    bool gust = ph >= 170 && ph < 200;
+    if (ph % 3 == 0 && !gust) sk_add(frnd() * 31, -2);
+    for (int i = 0; i < sk_n; i++) {
+        petal_t *p = &petals[i];
+        p->y += 0.55f, p->ph += 0.15f;
+        p->x += fsin(p->ph) * 0.4f + (gust ? 1.8f : 0);
+    }
+    for (int i = 0; i < sk_n;) {
+        petal_t *p = &petals[i];
+        int      c = (int)p->x;
+        bool     drop = gust && p->x > W + 2;
+        if (!drop && c >= 0 && c < W && p->y >= H - 1 - pile[c]) { // lands on the pile
+            if (pile[c] < 14) pile[c]++;
+            if (c > 0 && pile[c - 1] < pile[c] - 2) pile[c - 1] = pile[c] - 2;
+            if (c < W - 1 && pile[c + 1] < pile[c] - 2) pile[c + 1] = pile[c] - 2;
+            drop = true;
+        }
+        if (drop) petals[i] = petals[--sk_n];
+        else i++;
+    }
+    if (gust) { // the pile blows away, left to right
+        for (int c = 0; c < W; c++)
+            if ((ph - 170) * 2 > c && pile[c]) pile[c]--;
+        for (int k = 0; k < 6; k++) sk_add(frnd() * 31, H - 1 - frnd() * 8);
+    }
+}
+
+static void screen_sakura(const idle_in_t *in) {
+    static const int8_t shapes[4][3][2] = {{{0, 0}, {1, 0}, {0, 1}}, {{0, 0}, {1, 1}, {1, 1}}, {{1, 0}, {0, 1}, {1, 1}}, {{0, 0}, {1, 0}, {1, 0}}};
+    uint32_t            f = in->t / FRAME_MS;
+    if (!sk_init || f < sk_f) sk_n = 0, memset(pile, 0, sizeof(pile)), sk_f = 0, sk_init = true;
+    if (!in->rest) {
+        if (f - sk_f > 240) sk_f = f - 240;
+        while (sk_f < f) sk_step(sk_f++);
+    }
+    memset(cv, 0, sizeof(cv));
+    for (int r = 33; r <= 118; r++) cv[r - 16] |= logo[r];
+    if (!in->rest)
+        for (int i = 0; i < sk_n; i++)
+            for (int k = 0; k < 3; k++) set((int)petals[i].x + shapes[petals[i].kind][k][0], (int)petals[i].y + shapes[petals[i].kind][k][1]);
+    for (int c = 0; c < W; c++)
+        for (int k = 0; k < pile[c]; k++)
+            if (bayer(c, H - 1 - k) < 12 - k / 2) set(c, H - 1 - k);
+}
+
+// ---------------------------------------------------------------- 11: lava lamp
+
+static void screen_lava(const idle_in_t *in) {
+    static const float blobs[4][5] = {{16, 20, 7, 0.9f, 0}, {10, 60, 6, 0.6f, 1.5f}, {22, 100, 8, 0.75f, 3.0f}, {14, 120, 5, 1.1f, 4.2f}};
+    float t = in->rest ? 0 : (in->t / FRAME_MS) / 20.0f;
+    int   bx[4], by[4], r2[4];
+    for (int i = 0; i < 4; i++) {
+        float y = blobs[i][1] - t * 9 * blobs[i][3];
+        y -= 150.0f * (float)(int)(y / 150.0f);
+        if (y < 0) y += 150;
+        bx[i] = (int)(blobs[i][0] + 6 * fsin(t * blobs[i][3] + blobs[i][4]));
+        by[i] = (int)y - 11;
+        r2[i] = (int)(blobs[i][2] * blobs[i][2] * 256);
+    }
+    memset(cv, 0, sizeof(cv));
+    for (int r = 0; r < H; r++) {
+        uint32_t name = (r >= 21 && r <= 106) ? logo[r + 12] : 0;
+        uint32_t halo = name | (r >= 22 ? logo[r + 11] : 0) | (r <= 105 && r >= 20 ? logo[r + 13] : 0);
+        if (r < 20 || r > 107) halo = 0;
+        halo |= halo << 1 | halo >> 1;
+        for (int c = 0; c < W; c++) {
+            int v = 0;
+            for (int i = 0; i < 4; i++) {
+                int dx = c - bx[i], dy = r - by[i];
+                v += r2[i] / (dx * dx + dy * dy + 1);
+            }
+            bool inside = v > 256, on = inside || (v > 192 && bayer(c, r) < 6);
+            bool in_name = name >> c & 1;
+            if (halo >> c & 1) on = in_name ? !inside : inside; // the name shows through the wax, reversed
+            if (on) cv[r] |= 1u << c;
+        }
+    }
+    for (int r = 0; r < H; r++) cv[r] |= 1u | 1u << 31; // glass
+}
+
+// ---------------------------------------------------------------- 12: oscilloscope
+
+static uint8_t  sc_pts[1200][2];
+static uint16_t sc_n = 0;
+
+static void screen_scope(const idle_in_t *in) {
+    if (!sc_n) // the name's pixels, top to bottom: where the trace ends up
+        for (int r = 33; r <= 118 && sc_n < 1200; r++)
+            for (int c = 0; c < W && sc_n < 1200; c++)
+                if (logo[r] >> c & 1) sc_pts[sc_n][0] = (uint8_t)c, sc_pts[sc_n][1] = (uint8_t)(r - 12), sc_n++;
+    int   f = in->rest ? 140 : (int)((in->t / FRAME_MS) % 240);
+    float m = 0;
+    if (f >= 80 && f < 110) m = (f - 80) / 30.0f;
+    else if (f >= 110 && f < 170) m = 1;
+    else if (f >= 170 && f < 200) m = 1 - (f - 170) / 30.0f;
+    m = m * m * (3 - 2 * m);
+    memset(cv, 0, sizeof(cv));
+    for (int r = 0; r < H; r += 16)
+        for (int c = 0; c < W; c += 4) set(c, r); // graticule
+    for (int r = 0; r < H; r += 4) set(16, r);
+    float b = 2 + 0.002f * f;
+    for (int i = 0; i < sc_n; i++) {
+        float s = i * 6.2831853f / sc_n;
+        float lx = 15.5f + 13 * fsin(3 * s + f * 0.05f), ly = 64 + 58 * fsin(b * s);
+        set((int)(lx + (sc_pts[i][0] - lx) * m + 0.5f), (int)(ly + (sc_pts[i][1] - ly) * m + 0.5f));
+    }
+    if (m < 0.95f) // bright beam head
+        for (int k = 0; k < 8; k++) {
+            float s = ((f * 7 - k * 3) % sc_n) * 6.2831853f / sc_n;
+            set((int)(15.5f + 13 * fsin(3 * s + f * 0.05f) + 0.5f) + (k == 0), (int)(64 + 58 * fsin(b * s) + 0.5f));
+        }
+}
+
+// ---------------------------------------------------------------- 13: pachinko
+
+#define PK_BALLS 8
+#define PK_JACK 2
+#define PK_ROUND 300 // frames per round (15 s)
+#define PK_REACH 120 // round phase when the "reach" ball is launched
+#define PK_SHOW 60   // frames the result shows
+typedef struct {
+    float x, y, vx, vy;
+    bool  reach, live;
+} ball_t;
+enum { PK_NONE, PK_WIN, PK_MISS };
+static ball_t        pk_balls[PK_BALLS];
+static uint8_t       pk_result = PK_NONE; // what the round ended in
+static int           pk_result_at;
+static bool          pk_will_win; // decided when the reach ball launches
+static uint32_t      pk_f = 0;
+static bool          pk_init = false;
+static const uint8_t pk_walls[6] = {0, 6, 12, 19, 25, 31};
+
+static bool pk_pin(int c, int r) {
+    if (r < 26 || r > 97 || (r - 26) % 8) return false;
+    int i = (r - 26) / 8, c0 = 4 + (i % 2) * 4;
+    return c >= c0 && c < 30 && (c - c0) % 8 == 0;
+}
+
+static void pk_reset(void) { memset(pk_balls, 0, sizeof(pk_balls)), pk_result = PK_NONE; }
+
+static void pk_launch(bool reach) {
+    for (int i = 0; i < PK_BALLS; i++)
+        if (!pk_balls[i].live) {
+            pk_balls[i] = (ball_t){12 + frnd() * 8, 14, frnd() * 0.6f - 0.3f, 0, reach, true};
+            return;
+        }
+}
+
+static void pk_step(uint32_t f) {
+    int ph = (int)(f % PK_ROUND);
+    if (ph == 0) pk_reset(); // new round
+    if (pk_result == PK_NONE) {
+        if (ph == PK_REACH) pk_will_win = rnd() % 4 == 0, pk_launch(true); // 1 in 4 reach balls win
+        else if (ph % 18 == 0 && ph < PK_REACH) pk_launch(false);
+    }
+    for (int i = 0; i < PK_BALLS; i++) {
+        ball_t *b = &pk_balls[i];
+        if (!b->live) continue;
+        b->vy = b->vy + 0.1f > 1.2f ? 1.2f : b->vy + 0.1f;
+        b->x += b->vx, b->y += b->vy;
+        for (int r = 26; r <= 97; r += 8) // bounce off pins
+            for (int c = 0; c < W; c++)
+                if (pk_pin(c, r) && b->vy > 0 && b->x + 0.5f - c < 1.5f && c - b->x - 0.5f < 1.5f && b->y + 0.5f - r < 1.5f && r - b->y - 0.5f < 1.5f) {
+                    int d = b->reach ? (b->x < 15 ? 1 : -1) : ((rnd() & 1) ? 1 : -1); // the reach ball heads for the middle
+                    b->vx = d * (0.35f + frnd() * 0.25f), b->vy = -0.35f;
+                }
+        if (b->x < 1) b->x = 1, b->vx = b->vx < 0 ? -b->vx : b->vx;
+        if (b->x > 29) b->x = 29, b->vx = b->vx > 0 ? -b->vx : b->vx;
+        if (b->reach && b->y > 98) { // into the jackpot slot... or clips the wall and drops next to it
+            float target = pk_will_win ? 15 : (b->x < 15.5f ? 9 : 21);
+            if (!pk_will_win && b->y < 103) target = 15; // looks like it's going in
+            b->x += (target - b->x) * 0.3f, b->vx = 0;
+        }
+        if (b->y > 104) b->vx = 0; // in a slot: stays in its lane
+        if (b->y > 120) {
+            bool jack = b->x > pk_walls[PK_JACK] && b->x < pk_walls[PK_JACK + 1];
+            if (!b->reach && jack && rnd() % 12) jack = false; // a stray ball in the slot only wins 1 time in 12
+            if (pk_result == PK_NONE && (jack || b->reach)) pk_result = jack ? PK_WIN : PK_MISS, pk_result_at = ph;
+            b->live = false;
+        }
+    }
+    if (pk_result != PK_NONE && ph - pk_result_at >= PK_SHOW) pk_reset(), pk_result = PK_NONE;
+}
+
+static void screen_pachinko(const idle_in_t *in) {
+    uint32_t f = in->t / FRAME_MS;
+    if (!pk_init || f < pk_f) pk_reset(), pk_f = 0, pk_init = true;
+    if (in->rest) pk_reset();
+    else {
+        if (f - pk_f > PK_ROUND) pk_f = f - (f % PK_ROUND); // back from a rest: start a fresh round
+        while (pk_f <= f) pk_step(pk_f++);
+    }
+    int ph = (int)(f % PK_ROUND);
+    memset(cv, 0, sizeof(cv));
+    for (int i = 0, x = 1; i < 5; x += kana7_wh[i][0], i++) glyph16(kana7[i], kana7_wh[i][1], 3, x, true); // title
+    for (int r = 26; r <= 97; r += 8)
+        for (int c = 0; c < W; c++)
+            if (pk_pin(c, r)) set(c, r);
+    for (int r = 104; r < 124; r++)
+        for (int k = 0; k < 6; k++) set(pk_walls[k], r);
+    cv[124] = 0xFFFFFFFFu;
+    if (!in->rest && (f / 5) % 2) cv[121] |= span(pk_walls[PK_JACK] + 2, pk_walls[PK_JACK + 1] - 2); // jackpot slot blinks
+    for (int i = 0; i < PK_BALLS; i++)
+        if (pk_balls[i].live) {
+            int bx = (int)pk_balls[i].x, by = (int)pk_balls[i].y;
+            set(bx, by), set(bx + 1, by), set(bx, by + 1), set(bx + 1, by + 1);
+        }
+    if (in->rest || pk_result == PK_NONE) return;
+    int g = ph - pk_result_at;
+    if (pk_result == PK_WIN) { // 大当り! the whole screen flashes
+        bool inv = g % 6 < 3;
+        if (inv)
+            for (int r = 0; r < H; r++) cv[r] = ~cv[r];
+        for (int i = 0, y = 34; i < 3; y += oatari_wh[i][1] + 6, i++) {
+            int w = oatari_wh[i][0], h = oatari_wh[i][1], left = 16 - w / 2;
+            for (int r = y - 2; r < y + h + 2; r++) {
+                if (inv) cv[r] |= span(left - 2, left + w + 1);
+                else cv[r] &= ~span(left - 2, left + w + 1);
+            }
+            glyph16(oatari[i], h, y, left, !inv);
+        }
+    } else { // 残念: the board dims and the words sag down a little
+        for (int r = 0; r < H; r++) cv[r] &= checker(r);
+        int sag = g < 20 ? g / 4 : 5;
+        for (int i = 0, y = 40 + sag; i < 2; y += zannen_wh[i][1] + 6, i++) {
+            int w = zannen_wh[i][0], h = zannen_wh[i][1], left = 16 - w / 2;
+            for (int r = y - 3; r < y + h + 3; r++) cv[r] &= ~span(left - 3, left + w + 2);
+            for (int c = left - 3; c <= left + w + 2; c++) set(c, y - 3), set(c, y + h + 2); // box
+            for (int r = y - 3; r <= y + h + 2; r++) set(left - 3, r), set(left + w + 2, r);
+            glyph16(zannen[i], h, y, left, true);
+        }
+    }
+}
+
 // ---------------------------------------------------------------- entry points
+
+void idle_seed(uint32_t seed) { rng ^= hash(seed) | 1; }
 
 void idle_init(const uint8_t *raw) { // upright (r, c) = panel (x = r, y = 31 - c)
     for (int r = 0; r < H; r++) {
@@ -717,6 +1101,12 @@ void idle_render(uint8_t screen, const idle_in_t *in, uint8_t *raw) {
         case IDLE_RAIN: screen_rain(in); break;
         case IDLE_HANKO: screen_hanko(in); break;
         case IDLE_REACTIVE: screen_reactive(in); break;
+        case IDLE_CASSETTE: screen_cassette(in); break;
+        case IDLE_DAY: screen_day(in); break;
+        case IDLE_SAKURA: screen_sakura(in); break;
+        case IDLE_LAVA: screen_lava(in); break;
+        case IDLE_SCOPE: screen_scope(in); break;
+        case IDLE_PACHINKO: screen_pachinko(in); break;
         default: screen_chiikawa(in); break;
     }
     memset(raw, 0, IDLE_BUF_SIZE);

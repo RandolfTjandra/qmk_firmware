@@ -166,6 +166,7 @@ static void render_secondary(void) {
 
     if (!ready) {
         idle_init((const uint8_t *)randolf_logo_katakana);
+        idle_seed(now);
         shown_screen = idle_screen;
         screen_start = now;
         last_key     = last_input_activity_time();
@@ -194,6 +195,7 @@ static void render_secondary(void) {
             memcpy(snap, on_card ? RIGHT_ALT : frame, GLITCH_BUF_SIZE);
             shown_screen = idle_screen;
             on_card      = false;
+            idle_seed(now); // so the random screens play out differently each time
             screen_start = now;
             in.t         = 0;
             idle_render(shown_screen, &in, frame);

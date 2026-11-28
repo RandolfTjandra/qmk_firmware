@@ -15,6 +15,12 @@ enum {
     IDLE_RAIN,     // katakana rain that resolves into ランドルフ
     IDLE_HANKO,    // ランドルフ stamped as a seal, glitching apart and re-stamping
     IDLE_REACTIVE, // echo trail + level meter driven by your typing
+    IDLE_CASSETTE, // cassette with ランドルフ on the label; reels turn, flips sides with a glitch
+    IDLE_DAY,      // Chiikawa walks in, watches a shooting star, waves, walks off
+    IDLE_SAKURA,   // petals drift down past ランドルフ, pile up, a gust blows them away
+    IDLE_LAVA,     // lava lamp: blobs rise and merge, ランドルフ shows through reversed
+    IDLE_SCOPE,    // oscilloscope: a Lissajous trace pulls itself into ランドルフ and back
+    IDLE_PACHINKO, // balls bounce down the pins; the jackpot slot flashes 大当り
     IDLE_SCREENS
 };
 
@@ -30,6 +36,9 @@ typedef struct {
 
 // Call once with the katakana logo (raw 512-byte buffer); its art is reused by most screens.
 void idle_init(const uint8_t *logo);
+
+// Mix some entropy into the random screens (rain, sakura, pachinko), e.g. the time.
+void idle_seed(uint32_t seed);
 
 // Draw a frame of `screen` into raw (512 bytes, right-screen orientation). Call it every
 // frame (~50 ms) for the screen being shown; some screens keep state between frames.
