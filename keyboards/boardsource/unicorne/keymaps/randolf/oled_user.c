@@ -105,16 +105,8 @@ static uint8_t idle_screen = IDLE_CHIIKAWA; // the left half decides; synced to 
 // ---- left half: the hourly timer and "kai" ----
 static uint32_t idle_screen_since = 0;
 
-// Which idle screens are in the rotation. A screen set to false is still built in, but the
-// hourly change and "kai" skip over it. (IDLE_CHIIKAWA is the start screen; keep it on.)
-static const bool idle_screen_on[IDLE_SCREENS] = {
-    [IDLE_CHIIKAWA] = true, [IDLE_ECHO] = true,     [IDLE_TRAIN] = true,    [IDLE_SYNTH] = true,
-    [IDLE_NEON] = true,     [IDLE_RAIN] = true,     [IDLE_HANKO] = true,    [IDLE_REACTIVE] = true,
-    [IDLE_CASSETTE] = true, [IDLE_DAY] = true,      [IDLE_SAKURA] = true,   [IDLE_LAVA] = true,
-    [IDLE_SCOPE] = true,    [IDLE_PACHINKO] = true, [IDLE_WANTED] = true,   [IDLE_MISSION] = true,
-    [IDLE_DRIVE] = false, // sunset drive: too close to synthwave and the skyline for now
-    [IDLE_SKYLINE] = true,
-};
+#include "idle_rotation.h" // which screens are in the rotation (edit there, or with tools/screens.py)
+
 
 static void next_idle_screen(void) {
     for (int i = 0; i < IDLE_SCREENS; i++) { // the next one that's switched on
@@ -153,6 +145,7 @@ static void idle_screen_rpc(uint8_t in_len, const void *in, uint8_t out_len, voi
 }
 
 void keyboard_post_init_user(void) {
+    if (!idle_screen_on[idle_screen]) next_idle_screen(); // the start screen is switched off: use the next one
     transaction_register_rpc(RPC_ID_USER_IDLE_SCREEN, idle_screen_rpc);
 }
 

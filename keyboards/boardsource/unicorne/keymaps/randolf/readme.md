@@ -66,29 +66,108 @@ right. Settings:
 The left screen also glitches briefly when you change layers
 (`LAYER_GLITCH_MS` in `oled_user.c`, a milder glitch than the right side).
 
-### Right screen: logo, ID card, glitch
+### Boot animation (both screens): 開 for Kai
 
-The right screen shows the main logo, and while you're typing it now and
-then dissolves into the "ID card" screen and back:
-- 15-30 s on the main logo, 8-15 s on the ID card, 0.7 s transition
-  (`SWAP_MAIN_MS`, `SWAP_ALT_MS`, `SWAP_TRANSITION_MS` in `oled_user.c`).
-- After 30 s without typing (`GLITCH_IDLE_MS`) it goes back to the main
-  logo and stops glitching, so the screen can still time out. The swap
-  timer only counts while you're typing.
+At power-on both screens play `kai_boot.c` (about 7.5 s), a tribute to Kai (開, "open"):
+開 is written stroke by stroke in its real stroke order, Brush Script "Kai" rises from
+the bottom leaving 80s edge-line echoes, a light sweeps over, then the camera zooms in
+past the name and the normal screens grow in from the horizon.
+- `KAI_BOOT ?= brush` in `rules.mk`. The older gate version (門 doors sliding open) is
+  still there: `qmk compile -kb boardsource/unicorne -km randolf -e KAI_BOOT=gate`.
+- Timings are `T_*` / `B_*` defines at the top of `kai_boot.c`. 開 is hand-drawn as
+  polylines (`strokes[]`); "Kai" is a 26x13 bitmap (`name_rows[]`).
+- The chime at boot is QMK's default startup song (the board enables audio), not ours.
 
-Images, each 4 rows of 128 raw bytes (decimal). To edit one, paste the
-array into a raw OLED editor, draw, and paste the result back. These are
-drawn for the portrait view from your seat; in the editor's landscape
-view, left = top of the screen.
-- `randolf_logo_katakana.h`: main logo, Chiikawa + ランドルフ written vertically.
-- `randolf_idcard.h`: ID card: Chiikawa, `RT-01`, a QR code to
-  HTTPS://GITHUB.COM/RANDOLFTJANDRA, and 蘭 at the bottom (30x30 pixel-font
-  style: 2px verticals, 1px horizontals).
-  The QR is uppercase so it fits as a 25x25 code (`qrencode -l L -m 0 -t ASCII`).
-- `randolf_logo_signature.h`: the older landscape signature + Chiikawa logo.
-  To use it as the main logo, include it in `oled_user.c` and point
-  `RIGHT_MAIN` at `randolf_logo_signature`.
-- `randolf_logo.h`: same as the signature file; no longer used by the build.
+### Right screen: idle screens, ID card, glitch
+
+The right screen shows one of 18 **idle screens** (`idle_screens.c`), glitching now and
+then, and swapping to the **ID card** (`randolf_idcard.h`, QR to GitHub) and back.
+
+| # | Screen | | # | Screen |
+|---|---|---|---|---|
+| 1 | Chiikawa (logo, living face) | | 10 | Chiikawa's day |
+| 2 | Echo ランドルフ | | 11 | Sakura fall |
+| 3 | Train sign (急行, 11:26 = Sakura's birthday) | | 12 | Lava lamp |
+| 4 | Synthwave | | 13 | Oscilloscope |
+| 5 | Neon sign | | 14 | Pachinko (大当り / 残念) |
+| 6 | Katakana rain | | 15 | Six stars |
+| 7 | Hanko (glitches apart, re-stamps) | | 16 | Mission passed / WASTED |
+| 8 | Typing-reactive | | 17 | Sunset drive (**disabled**) |
+| 9 | Cassette | | 18 | Neon skyline |
+
+- **Rotation:** the next screen every hour of uptime (`IDLE_SCREEN_MS`), or right away
+  when you type the word **kai** (on its own; taps only, so the A/K home-row mods don't
+  count). The left half owns the screen number and sends it to the right half
+  (`RPC_ID_USER_IDLE_SCREEN`). Changes go through the same streak-glitch transition.
+- **Which screens are in the rotation:** `idle_rotation.h` (`true`/`false` per screen).
+  Disabled screens are still built in, just skipped. Easiest way to change it is the
+  screen picker below.
+- **ID card:** 15-30 s on the idle screen, 8-15 s on the card, 0.7 s transition
+  (`SWAP_MAIN_MS`, `SWAP_ALT_MS`, `SWAP_TRANSITION_MS` in `oled_user.c`). Pachinko is the
+  exception: the card only comes after a 大当り, the board freezes behind it, and a fresh
+  round starts when it leaves (`idle_card_on_timer` / `idle_wants_card` / `idle_resume`).
+- **Idle:** Chiikawa gets drowsy 6 s after your last key and falls asleep. After 30 s
+  (`GLITCH_IDLE_MS`) every screen holds still on a calm frame so the OLED can time out
+  (QMK keeps the display on whenever its contents change).
+- **Randomness:** rain, sakura, pachinko and mission are reseeded from the timer on each
+  screen change, so they play out differently each time.
+
+### Screen picker + build tool
+
+    cd keyboards/boardsource/unicorne/keymaps/randolf
+    python3 -m venv tools/.venv && tools/.venv/bin/pip install pillow   # once
+    tools/.venv/bin/python tools/screens.py
+
+Opens a page (http://localhost:8765) with every idle screen animating, rendered from the
+real firmware code. Click a screen to switch it on or off, type a name, click **Build
+firmware**: it writes `idle_rotation.h`, runs `qmk compile`, and saves
+`boardsource_unicorne_randolf_added_<name>.uf2` in the qmk_firmware folder. **Refresh
+previews** re-renders the GIFs after you change `idle_screens.c`.
+
+### Previews (how the GIFs are made)
+
+`tools/preview/render.py` compiles `tools/preview/harness.c` together with `idle_screens.c`
+for the Mac (`cc`), runs each screen with a simulated typing session, and writes
+`previews/NN_<name>.gif` (git-ignored). So previews always come from the firmware code,
+not from a separate mockup. `tools/.venv/bin/python tools/preview/render.py IDLE_LAVA`
+renders just one screen.
+
+### Art and drawing code
+
+- Everything is drawn on an upright canvas (seated view, 32 wide x 128 tall): one
+  `uint32_t` per row, bit c = column c. `idle_render()` converts it to the panel layout.
+- Katakana for most screens come from `randolf_logo_katakana.h` at runtime: ラ ン ド ル フ
+  are at upright rows 33-47, 51-64, 69-83, 87-100, 105-118.
+- Font-based art (neon tubes, hanko seal, synthwave name, 急行, rain glyphs, 7px kana,
+  大当り/残念, stamp words, cash digits, stars) is generated into `idle_art.h` by
+  `tools/gen_idle_art.py` (needs Pillow and macOS's Hiragino / DIN / Futura fonts). Edit
+  the script, not the header.
+- Chiikawa's face is the hand-traced 26x29 drawing in the logo (rows 2-30, cols 3-28).
+  Its eyes are 4x4 sprites in `idle_screens.c` (`eyes[]`, rows 11-14, cols 10 and 18);
+  if the face drawing changes, update those too.
+
+### Adding a screen
+
+1. Add an `IDLE_<NAME>` line (with a `//` description) to the enum in `idle_screens.h`,
+   before `IDLE_SCREENS`.
+2. Write `screen_<name>(const idle_in_t *in)` in `idle_screens.c` that fills `cv[]`, and add
+   it to the `switch` in `idle_render()`. Use `in->t` (ms since shown) for timing, and draw
+   a still frame when `in->rest` is true.
+3. Add it to `idle_rotation.h` and to `TITLES` in `tools/screens.py`.
+4. Refresh previews, check the GIF, build.
+
+### Notes for the next Claude session
+
+- Mockups and compare pages from earlier sessions are in `mockups/` (see its README),
+  including the deferred idea of styling ランドルフ differently per screen.
+- Check new screens from the firmware code (the preview harness), not from Python
+  mockups, before building. Pillow merges identical frames when saving a GIF, so for
+  contact sheets index the harness's raw frames, not the GIF's frames.
+- Random odds: use the generator's high bits (`(rnd() >> 16) % n`); the low bits made
+  pachinko wins far too rare.
+- Anything that animates must stop when `in->rest`, or the OLED never times out.
+- Don't redraw Chiikawa (or other existing characters) from reference art; the face is
+  the user's own drawing.
 
 Glitch effect (`glitch.c` / `glitch.h`), used by both screens:
 - Done in the portrait view, so slices slip sideways from where you sit,
