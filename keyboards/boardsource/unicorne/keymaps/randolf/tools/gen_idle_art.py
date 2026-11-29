@@ -252,12 +252,14 @@ def latin():
 
 
 # ---------------- small glyphs: cassette label, pachinko title and jackpot, cassette sides ----------------
-def glyph_set(name, chars, size, font, thresh=120):
+def glyph_set(name, chars, size, font, thresh=120, shear=0.0):
     f = ImageFont.truetype(font, size)
     gl = []
     for ch in chars:
         im = Image.new('L', (size * 3, size * 3), 0)
-        ImageDraw.Draw(im).text((2, 2), ch, font=f, fill=255)
+        ImageDraw.Draw(im).text((size // 2, size // 2) if shear else (2, 2), ch, font=f, fill=255)
+        if shear:  # slant to the right (italic)
+            im = im.transform(im.size, Image.AFFINE, (1, shear, -shear * size * 1.5, 0, 1, 0), Image.BICUBIC)
         bw = im.point(lambda v: 255 if v > thresh else 0)
         im = bw.crop(bw.getbbox())
         gl.append([sum(1 << x for x in range(im.width) if im.getpixel((x, y))) for y in range(im.height)] + [im.width])
@@ -269,12 +271,94 @@ def glyph_set(name, chars, size, font, thresh=120):
             f'static const uint8_t {name}_wh[{len(gl)}][2] = {{{wh}}};\n')
 
 
+# ---------------- GTA-vibe screens: stamp words, cash digits, stars ----------------
+DIN = FONTS + 'Supplemental/DIN Condensed Bold.ttf'
+
+
+def din(text, h, thresh=110):
+    for size in range(6, 60):
+        f = ImageFont.truetype(DIN, size)
+        if f.getbbox('H')[3] - f.getbbox('H')[1] >= h:
+            break
+    im = Image.new('L', (size * len(text) + 10, size * 2), 0)
+    d, x = ImageDraw.Draw(im), 2
+    for ch in text:
+        d.text((x, 2), ch, font=f, fill=255)
+        x += f.getlength(ch)
+    bw = im.point(lambda v: 255 if v > thresh else 0)
+    im = bw.crop(bw.getbbox())
+    return [[1 if im.getpixel((x, y)) else 0 for x in range(im.width)] for y in range(im.height)], size
+
+
+def din_fit(text, h, maxw=30):
+    g, size = din(text, h)
+    while len(g[0]) > maxw and h > 5:
+        h -= 1
+        g, size = din(text, h)
+    return g, h
+
+
+def words():
+    out = ''
+    for name, text, h in (('w_mission', 'MISSION', 11), ('w_passed', 'PASSED', 11), ('w_wasted', 'WASTED', 13)):
+        g, _ = din_fit(text, h)
+        vals = [sum(1 << x for x, v in enumerate(row) if v) for row in g]
+        out += (f'// "{text}" in DIN Condensed, {len(g[0])}x{len(g)}\n'
+                f'static const uint32_t {name}[{len(g)}] = {{{", ".join("0x%08X" % v for v in vals)}}};\n'
+                f'#define {name.upper()}_W {len(g[0])}\n#define {name.upper()}_H {len(g)}\n')
+    _, h = din_fit('$25,000', 9)  # digits at the size where the biggest amount still fits
+    gl = []
+    for ch in '0123456789$,':
+        g, _ = din(ch, h, thresh=100)
+        gl.append(([sum(1 << x for x, v in enumerate(row) if v) for row in g], len(g[0]), len(g)))
+    hmax = max(g[2] for g in gl)
+    rows = ',\n'.join('    {%s}' % ', '.join('0x%04X' % v for v in g[0] + [0] * (hmax - g[2])) for g in gl)
+    out += (f'// cash digits "0123456789$," in DIN Condensed (bottom-aligned by height)\n'
+            f'static const uint16_t din_digits[12][{hmax}] = {{\n{rows}\n}};\n'
+            f'static const uint8_t din_digits_wh[12][2] = {{{", ".join("{%d, %d}" % (g[1], g[2]) for g in gl)}}};\n')
+    return out
+
+
+def stars():
+    import math
+    def star(filled, r=6, n=13):
+        cx = cy = n // 2
+        pts = []
+        for k in range(10):
+            a = -math.pi / 2 + k * math.pi / 5
+            rr = r if k % 2 == 0 else r * 0.45
+            pts.append((cx + .5 + rr * math.cos(a), cy + .5 + rr * math.sin(a)))
+        def inside(x, y):
+            res, j = False, len(pts) - 1
+            for i in range(len(pts)):
+                (xi, yi), (xj, yj) = pts[i], pts[j]
+                if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi) + xi:
+                    res = not res
+                j = i
+            return res
+        rows = []
+        for y in range(n):
+            v = 0
+            for x in range(n):
+                a = inside(x + .5, y + .5)
+                edge = a and not all(inside(x + .5 + dx, y + .5 + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+                if (filled and a) or (not filled and edge):
+                    v |= 1 << x
+            rows.append(v)
+        return rows
+    return ('// six-star screen: a lit star and an empty one, 13x13\n'
+            f'static const uint16_t star_fill[13] = {{{", ".join("0x%04X" % v for v in star(True))}}};\n'
+            f'static const uint16_t star_line[13] = {{{", ".join("0x%04X" % v for v in star(False))}}};\n')
+
+
 def main():
     parts = [neon(), neon_steps(), hanko(), synth(), train(), rain(), latin(),
              glyph_set('kana7', KANA, 7, FONTS + 'ヒラギノ角ゴシック W6.ttc'),
              glyph_set('oatari', '大当り', 12, FONTS + 'ヒラギノ角ゴシック W6.ttc'),
              glyph_set('zannen', '残念', 12, FONTS + 'ヒラギノ角ゴシック W6.ttc'),
-             glyph_set('side_ab', 'AB', 9, FONTS + 'Supplemental/Futura.ttc')]
+             glyph_set('side_ab', 'AB', 9, FONTS + 'Supplemental/Futura.ttc'),
+             glyph_set('kana_heavy', KANA, 11, FONTS + 'ヒラギノ角ゴシック W9.ttc', shear=0.22),
+             words(), stars()]
     OUT.write_text('#pragma once\n// Generated by tools/gen_idle_art.py -- edit that, not this.\n'
                    '// Upright images: one uint32_t per row (seated view), bit c = column c.\n'
                    '#include <stdint.h>\n\n' + '\n'.join(parts))

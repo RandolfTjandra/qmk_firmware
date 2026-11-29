@@ -21,6 +21,10 @@ enum {
     IDLE_LAVA,     // lava lamp: blobs rise and merge, ランドルフ shows through reversed
     IDLE_SCOPE,    // oscilloscope: a Lissajous trace pulls itself into ランドルフ and back
     IDLE_PACHINKO, // balls bounce down the pins; the jackpot slot flashes 大当り
+    IDLE_WANTED,   // six stars climb, flash and drain under a police light bar
+    IDLE_MISSION,  // MISSION PASSED stamp and rolling cash, or now and then WASTED
+    IDLE_DRIVE,    // sunset drive: palms passing on a road toward a striped sun
+    IDLE_SKYLINE,  // neon towers, a helicopter searchlight, ランドルフ on a news ticker
     IDLE_SCREENS
 };
 

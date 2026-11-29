@@ -1081,6 +1081,244 @@ static void screen_pachinko(const idle_in_t *in) {
     }
 }
 
+// ---------------------------------------------------------------- 14: six stars
+
+static void kana7_row(int top, int overlap, bool on) { // ランドルフ in 7px kana across the screen
+    int w = 0;
+    for (int i = 0; i < 5; i++) w += kana7_wh[i][0] - overlap;
+    for (int i = 0, x = 16 - (w + overlap) / 2; i < 5; x += kana7_wh[i][0] - overlap, i++) glyph16(kana7[i], kana7_wh[i][1], top, x, on);
+}
+
+static void screen_wanted(const idle_in_t *in) {
+    int f = in->rest ? 259 : (int)((in->t / FRAME_MS) % 260);
+    int heat = f < 120 ? (f / 18 + 1 > 6 ? 6 : f / 18 + 1) : f < 170 ? 6 : 6 - (f - 170) / 14; // stars climb, flash, drain
+    if (heat < 0) heat = 0;
+    memset(cv, 0, sizeof(cv));
+    if (heat) { // police light bar: left and right double-flash in turn
+        int  ph = f % 12;
+        bool lit[2] = {ph == 0 || ph == 2, ph == 6 || ph == 8};
+        for (int side = 0; side < 2; side++) {
+            int c0 = side ? 17 : 2, c1 = side ? 29 : 14;
+            for (int r = 3; r <= 8; r++) cv[r] |= (lit[side] || r == 3 || r == 8) ? span(c0, c1) : (1u << c0 | 1u << c1);
+        }
+        cv[5] |= span(15, 16), cv[6] |= span(15, 16);
+    }
+    for (int i = 0; i < 6; i++) { // six stars down the middle
+        bool lit = i < heat && !(f >= 120 && f < 170 && (f / 4) % 2);
+        glyph16(lit ? star_fill : star_line, 13, 20 + i * 13 - 6, 10, true);
+    }
+    kana7_row(114, 1, true);
+    if (heat >= 4) { // headlight glare sweeping across
+        int pos = (f * 6) % 220 - 40;
+        for (int r = 0; r < H; r++)
+            for (int c = 0; c < W; c++) {
+                int d = pos - (r - c);
+                if (d >= 0 && d < 3 && bayer(c, r) < 4) set(c, r);
+            }
+    }
+}
+
+// ---------------------------------------------------------------- 15: mission passed / wasted
+
+static void rows32(const uint32_t *rows, int h, int w, int top, bool on) {
+    int left = 16 - w / 2;
+    for (int y = 0; y < h; y++) {
+        int r = top + y;
+        if (r < 0 || r >= H) continue;
+        if (on) cv[r] |= sh(rows[y], left);
+        else cv[r] &= ~sh(rows[y], left);
+    }
+}
+
+static void cash(uint32_t amount, int top) { // "$25,000", centred, digits bottom-aligned
+    char s[12];
+    int  n = 0;
+    char d[8];
+    int  nd = 0;
+    do d[nd++] = (char)('0' + amount % 10), amount /= 10;
+    while (amount);
+    s[n++] = '$';
+    for (int i = nd - 1; i >= 0; i--) {
+        s[n++] = d[i];
+        if (i && i % 3 == 0) s[n++] = ',';
+    }
+    int w = 0;
+    for (int i = 0; i < n; i++) {
+        int g = s[i] == '$' ? 10 : s[i] == ',' ? 11 : s[i] - '0';
+        w += din_digits_wh[g][0] + 1;
+    }
+    for (int i = 0, x = 16 - (w - 1) / 2; i < n; i++) {
+        int g = s[i] == '$' ? 10 : s[i] == ',' ? 11 : s[i] - '0';
+        int h = din_digits_wh[g][1], y = g == 11 ? top + 7 : g == 10 ? top - 1 : top + 8 - h;
+        glyph16(din_digits[g], h, y, x, true);
+        x += din_digits_wh[g][0] + 1;
+    }
+}
+
+static void screen_mission(const idle_in_t *in) {
+    static uint32_t seed = 0, last_t = 0;
+    if (in->t < last_t || !seed) seed = rnd() | 1; // fresh luck each time the screen is shown
+    last_t = in->t;
+    uint32_t loop = in->t / FRAME_MS / 150;
+    int      f    = in->rest ? 149 : (int)((in->t / FRAME_MS) % 150);
+    bool     wasted = !in->rest && hash(loop * 2654435761u ^ seed) % 3 == 0; // about 1 in 3 goes wrong
+    memset(cv, 0, sizeof(cv));
+    for (int i = 0; i < 5; i++) glyph16(kana_heavy[i], kana_heavy_wh[i][1], 66 + i * 12, 16 - kana_heavy_wh[i][0] / 2, true);
+    if (!wasted) {
+        if (f >= 10) { // the stamp slams in from big
+            static uint32_t stamp[H];
+            uint32_t        keep[H];
+            memcpy(keep, cv, sizeof(cv));
+            memset(cv, 0, sizeof(cv));
+            rows32(w_mission, W_MISSION_H, W_MISSION_W, 14, true);
+            rows32(w_passed, W_PASSED_H, W_PASSED_W, 29, true);
+            cv[11] |= span(1, 30), cv[43] |= span(1, 30);
+            memcpy(stamp, cv, sizeof(cv));
+            memcpy(cv, keep, sizeof(cv));
+            int s100 = 220 - (f - 10) * 30;
+            if (s100 < 100) s100 = 100;
+            int jolt = (f == 14 || f == 16) ? 1 : 0;
+            for (int r = 0; r < H; r++)
+                for (int c = 0; c < W; c++) {
+                    int sr = 28 + ((r - 28) * 200 / s100 + (r >= 28 ? 1 : -1)) / 2, sc = 16 + ((c - 16) * 200 / s100 + (c >= 16 ? 1 : -1)) / 2;
+                    if (sr >= 0 && sr < H && sc >= 0 && sc < W && (stamp[sr] >> sc & 1)) set(c + jolt, r);
+                }
+        }
+        if (f >= 22) { // the cash rolls up
+            uint32_t amt = (uint32_t)((f - 22) * (f - 22) * 6);
+            cash(amt > 25000 ? 25000 : amt, 50);
+        }
+    } else { // everything drains to grey, then WASTED slams down
+        int lvl = 16 - f / 5;
+        if (lvl < 2) lvl = 2;
+        for (int r = 0; r < H; r++) cv[r] &= dither_mask(r, lvl);
+        if (f >= 40) {
+            bool on = f % 50 < 48;
+            for (int r = 26; r < 47; r++) cv[r] = on ? 0xFFFFFFFFu : 0;
+            rows32(w_wasted, W_WASTED_H, W_WASTED_W, 30, false);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 16: sunset drive
+
+#define DR_HOR 44
+static float fmodp(float a, float m) { // modulo that stays positive
+    a -= m * (float)(int)(a / m);
+    return a < 0 ? a + m : a;
+}
+
+static void palm(float x, int base, float s, int side) {
+    static const float fr[4][2] = {{-0.940f, -0.342f}, {-0.574f, -0.819f}, {0.574f, -0.819f}, {0.940f, -0.342f}}; // frond directions
+    int h = (int)(26 * s);
+    for (int k = 0; k < h; k++) { // trunk, leaning outward
+        int tx = (int)(x + side * k * k * 0.012f * s);
+        set(tx, base - k);
+        if (s > 0.6f) set(tx + 1, base - k);
+    }
+    float tx = (float)(int)(x + side * h * h * 0.012f * s), ty = (float)(base - h);
+    for (int i = 0; i < 4; i++)
+        for (int t = 0; t < (int)(10 * s) + 2; t++) set((int)(tx + t * fr[i][0]), (int)(ty + t * fr[i][1] + t * t * 0.09f));
+}
+
+static void screen_drive(const idle_in_t *in) {
+    int f = in->rest ? 0 : (int)((in->t / FRAME_MS) % 1200);
+    memset(cv, 0, sizeof(cv));
+    kana7_row(4, 0, true);
+    for (int y = DR_HOR - 14; y < DR_HOR; y++) { // sun with gaps, sitting on the horizon
+        if (y > DR_HOR - 9 && (y + f / 6) % 3 == 0) continue;
+        for (int c = 0; c < W; c++) {
+            float dx = c - 15.5f, dy = y - DR_HOR + 0.5f;
+            if (dx * dx + dy * dy <= 169) set(c, y);
+        }
+    }
+    cv[DR_HOR] = 0xFFFFFFFFu;
+    for (int r = DR_HOR + 1; r < H; r++) { // road edges
+        float t = (float)(r - DR_HOR) / (H - DR_HOR);
+        set((int)(13.5f - t * 17), r), set((int)(18.5f + t * 17), r);
+    }
+    for (int k = 0; k < 12; k++) { // centre dashes rushing at you
+        float z  = fmodp(k - f * 0.12f, 12) + 0.6f;
+        int   r0 = DR_HOR + (int)(80 / z), r1 = DR_HOR + (int)(80 / (z - 0.35f));
+        for (int r = r0 > DR_HOR + 1 ? r0 : DR_HOR + 1; r < (r1 < H ? r1 : H); r++) set(16, r);
+    }
+    for (int k = 0; k < 4; k++) { // palms coming toward you on both sides
+        float z = fmodp(k * 3 - f * 0.08f, 12) + 0.8f, s = 1.6f / z;
+        if (s > 1.9f || s < 0.35f) continue;
+        int   base = DR_HOR + (int)(80 / z);
+        float t    = (float)(base - DR_HOR) / (H - DR_HOR);
+        if (base >= H + 40) continue;
+        palm(15.5f - 3 - t * 17 - 2 * s, base, s * 1.3f, -1);
+        palm(16.5f + 3 + t * 17 + 2 * s, base, s * 1.3f, 1);
+    }
+}
+
+// ---------------------------------------------------------------- 17: neon skyline
+
+#define SL_GROUND (H - 12)
+typedef struct {
+    uint8_t x, w, h;
+} tower_t;
+static tower_t  towers[8];
+static uint8_t  n_towers = 0;
+static uint32_t sl_win_at[H], sl_win_on[H]; // window positions, and which are lit
+
+static void sl_init(void) {
+    uint32_t h = 0x51CE;
+    for (int x = 0; x < W && n_towers < 8;) {
+        h        = hash(h + 1);
+        int w    = 4 + (int)(h % 5), ht = 25 + (int)((h >> 8) % 36);
+        towers[n_towers++] = (tower_t){(uint8_t)x, (uint8_t)w, (uint8_t)ht};
+        for (int r = SL_GROUND - ht + 3; r < H - 14; r += 3)
+            for (int c = x + 1; c < x + w - 1; c += 2)
+                if (c < W) sl_win_at[r] |= 1u << c;
+        x += w + 1;
+    }
+    for (int r = 0; r < H; r++) sl_win_on[r] = sl_win_at[r] & hash((uint32_t)r * 77);
+}
+
+static void screen_skyline(const idle_in_t *in) {
+    if (!n_towers) sl_init();
+    int f = in->rest ? 0 : (int)((in->t / FRAME_MS) % 2000);
+    memset(cv, 0, sizeof(cv));
+    for (int i = 0; i < 14; i++) // stars
+        if (in->rest || (f + i * 11) % 40 > 3) set((i * 37) % 31, (i * 23) % 50 + 2);
+    for (int i = 0; i < n_towers; i++) {
+        int x = towers[i].x, w = towers[i].w, top = SL_GROUND - towers[i].h;
+        for (int r = top; r < SL_GROUND; r++) set(x, r), set(x + w - 1, r);
+        cv[top] |= span(x, x + w - 1);
+        if (towers[i].h > 50) { // antenna with a blinking light
+            for (int r = top - 6; r < top; r++) set(x + w / 2, r);
+            if ((f / 10) % 2) set(x + w / 2 - 1, top - 6), set(x + w / 2 + 1, top - 6);
+        }
+    }
+    for (int r = 0; r < H; r++) { // windows flick on and off
+        if (!in->rest && sl_win_at[r])
+            for (int c = 0; c < W; c++)
+                if ((sl_win_at[r] >> c & 1) && rnd() % 100 == 0) sl_win_on[r] ^= 1u << c;
+        cv[r] |= sl_win_on[r];
+    }
+    if (!in->rest) { // helicopter crossing, searchlight sweeping the towers
+        int   hx = (int)fmodp(f * 0.25f, 50) - 9, hy = 14;
+        float ang = fsin(f * 0.07f) * 0.45f;
+        cv[hy] |= span(hx - 3, hx + 3), cv[hy - 3] |= span(hx - 5, hx + 5);
+        set(hx + 4, hy - 1), set(hx - 4, hy + 1);
+        for (int r = hy + 2; r < SL_GROUND; r++) {
+            float spread = (r - hy) * 0.18f, cx = hx + (r - hy) * ang;
+            for (int c = (int)(cx - spread); c <= (int)(cx + spread); c++) {
+                float dc = c - cx;
+                if (c >= 0 && c < W && bayer(c, r) < ((dc < 0 ? -dc : dc) < spread * 0.5f ? 6 : 3)) cv[r] ^= 1u << c;
+            }
+        }
+    }
+    for (int r = H - 11; r < H; r++) cv[r] = 0xFFFFFFFFu; // news ticker
+    int tw = 14;
+    for (int i = 0; i < 5; i++) tw += kana7_wh[i][0] + 2;
+    int x0 = 32 - f % tw;
+    for (int rep = 0; rep < 3; rep++)
+        for (int i = 0, x = x0 + rep * tw; i < 5; x += kana7_wh[i][0] + 2, i++) glyph16(kana7[i], kana7_wh[i][1], H - 9, x, false);
+}
+
 // ---------------------------------------------------------------- entry points
 
 bool idle_card_on_timer(uint8_t screen) { return screen != IDLE_PACHINKO; }
@@ -1123,6 +1361,10 @@ void idle_render(uint8_t screen, const idle_in_t *in, uint8_t *raw) {
         case IDLE_LAVA: screen_lava(in); break;
         case IDLE_SCOPE: screen_scope(in); break;
         case IDLE_PACHINKO: screen_pachinko(in); break;
+        case IDLE_WANTED: screen_wanted(in); break;
+        case IDLE_MISSION: screen_mission(in); break;
+        case IDLE_DRIVE: screen_drive(in); break;
+        case IDLE_SKYLINE: screen_skyline(in); break;
         default: screen_chiikawa(in); break;
     }
     memset(raw, 0, IDLE_BUF_SIZE);
