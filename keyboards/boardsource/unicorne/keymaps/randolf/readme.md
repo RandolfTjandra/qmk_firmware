@@ -81,7 +81,7 @@ past the name and the normal screens grow in from the horizon.
 ### Right screen: idle screens, ID card, glitch
 
 The right screen shows one of 18 **idle screens** (`idle_screens.c`), glitching now and
-then, and swapping to the **ID card** (`randolf_idcard.h`, QR to GitHub) and back.
+then. Typing **ran** swaps it to the **ID card** (`randolf_idcard.h`, QR to GitHub) and back.
 
 | # | Screen | | # | Screen |
 |---|---|---|---|---|
@@ -95,17 +95,21 @@ then, and swapping to the **ID card** (`randolf_idcard.h`, QR to GitHub) and bac
 | 8 | Typing-reactive | | 17 | Sunset drive (**disabled**) |
 | 9 | Cassette | | 18 | Neon skyline |
 
-- **Rotation:** the next screen every hour of uptime (`IDLE_SCREEN_MS`), or right away
+- **Rotation:** the next screen every half hour of uptime (`IDLE_SCREEN_MS`), or right away
   when you type the word **kai** (on its own; taps only, so the A/K home-row mods don't
   count). The left half owns the screen number and sends it to the right half
   (`RPC_ID_USER_IDLE_SCREEN`). Changes go through the same streak-glitch transition.
-- **Which screens are in the rotation:** `idle_rotation.h` (`true`/`false` per screen).
-  Disabled screens are still built in, just skipped. Easiest way to change it is the
+- **Which screens are in the rotation, and in what order:** `idle_rotation.h`
+  (`idle_screen_on`: `true`/`false` per screen; `idle_order`: the play order, every screen
+  listed once, checked by a `_Static_assert`). After boot the keyboard starts on the first
+  screen in `idle_order` that's on. Disabled screens are still built in, just skipped. Easiest way to change it is the
   screen picker below.
-- **ID card:** 15-30 s on the idle screen, 8-15 s on the card, 0.7 s transition
-  (`SWAP_MAIN_MS`, `SWAP_ALT_MS`, `SWAP_TRANSITION_MS` in `oled_user.c`). Pachinko is the
-  exception: the card only comes after a 大当り, the board freezes behind it, and a fresh
-  round starts when it leaves (`idle_card_on_timer` / `idle_wants_card` / `idle_resume`).
+- **ID card:** only when you type the word **ran** (a whole word, so "range" doesn't
+  count; the left half counts them and sends the count with the screen number). It goes
+  back after 8-15 s (`SWAP_ALT_MS`), when you type "ran" again, or when you stop typing;
+  0.7 s transition (`SWAP_TRANSITION_MS`). Pachinko also shows it after a 大当り: the board
+  freezes behind it and a fresh round starts when it leaves (`idle_wants_card` /
+  `idle_resume`).
 - **Idle:** Chiikawa gets drowsy 6 s after your last key and falls asleep. After 30 s
   (`GLITCH_IDLE_MS`) every screen holds still on a calm frame so the OLED can time out
   (QMK keeps the display on whenever its contents change).
@@ -119,10 +123,12 @@ then, and swapping to the **ID card** (`randolf_idcard.h`, QR to GitHub) and bac
     tools/.venv/bin/python tools/screens.py
 
 Opens a page (http://localhost:8765) with every idle screen animating, rendered from the
-real firmware code. Click a screen to switch it on or off, type a name, click **Build
+real firmware code. Click a screen to switch it on or off. **Shuffle order** mixes up the play order (the card
+numbers are the play order) and **Reset order** puts it back. Type a name, click **Build
 firmware**: it writes `idle_rotation.h`, runs `qmk compile`, and saves
 `boardsource_unicorne_randolf_added_<name>.uf2` in the qmk_firmware folder. **Refresh
-previews** re-renders the GIFs after you change `idle_screens.c`.
+previews** re-renders the GIFs after you change `idle_screens.c`. To re-render one preview by hand, pass the full
+enum name: `tools/.venv/bin/python tools/preview/render.py IDLE_DRIVE`.
 
 ### Previews (how the GIFs are made)
 
@@ -153,7 +159,7 @@ renders just one screen.
 2. Write `screen_<name>(const idle_in_t *in)` in `idle_screens.c` that fills `cv[]`, and add
    it to the `switch` in `idle_render()`. Use `in->t` (ms since shown) for timing, and draw
    a still frame when `in->rest` is true.
-3. Add it to `idle_rotation.h` and to `TITLES` in `tools/screens.py`.
+3. Add it to both lists in `idle_rotation.h` and to `TITLES` in `tools/screens.py`.
 4. Refresh previews, check the GIF, build.
 
 ### Notes for the next Claude session

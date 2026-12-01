@@ -1251,6 +1251,21 @@ static void screen_drive(const idle_in_t *in) {
         palm(15.5f - 3 - t * 17 - 2 * s, base, s * 1.3f, -1);
         palm(16.5f + 3 + t * 17 + 2 * s, base, s * 1.3f, 1);
     }
+    // our car, seen from behind in the right lane, bobbing on the road and drifting a little
+    static const char *const car[] = {
+        "...#######...", "..#.......#..", ".#.........#.", "#############", "#...........#",
+        "#.##.###.##.#", "#.##.#.#.##.#", "#....###....#", "#############", "##.........##", "##.........##",
+    };
+    int top = H - 19 + (f / 4) % 2, left = 18 + (int)(fsin(f * 0.02f) * 1.5f);
+    for (int i = 0; i < 11; i++) {
+        uint32_t m = 0;
+        for (int c = 0; c < 13; c++)
+            if (car[i][c] == '#') m |= 1u << (left + c);
+        int a = i < 3 ? 3 - i : 0; // body is solid: clear the road/palms behind it
+        cv[top + i] &= ~span(left + a - 1, left + 13 - a);
+        cv[top + i] |= m;
+    }
+    cv[top - 1] &= ~span(left + 2, left + 10);
 }
 
 // ---------------------------------------------------------------- 17: neon skyline
@@ -1320,8 +1335,6 @@ static void screen_skyline(const idle_in_t *in) {
 }
 
 // ---------------------------------------------------------------- entry points
-
-bool idle_card_on_timer(uint8_t screen) { return screen != IDLE_PACHINKO; }
 
 bool idle_wants_card(uint8_t screen) {
     if (screen != IDLE_PACHINKO || !pk_card) return false;

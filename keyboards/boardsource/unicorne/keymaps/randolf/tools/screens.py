@@ -3,12 +3,12 @@
     tools/.venv/bin/python tools/screens.py        (from the keymap folder; opens your browser)
 
 The page shows every idle screen (previews rendered from the real firmware code) with an
-on/off switch. "Build" writes idle_rotation.h, runs `qmk compile`, and copies the result to
+on/off switch. "Shuffle order" mixes up the play order. "Build" writes idle_rotation.h, runs `qmk compile`, and copies the result to
 boardsource_unicorne_randolf_added_<name>.uf2 in the qmk_firmware folder, ready to flash.
 "Refresh previews" re-renders the GIFs after you change idle_screens.c (needs Pillow + cc).
 
 Disabled screens are still built into the firmware (they're small); they're just skipped by
-the hourly change and by typing "kai". The server only listens on localhost.
+the half-hourly change and by typing "kai". The server only listens on localhost.
 """
 import json, re, subprocess, sys, threading, webbrowser
 from datetime import datetime
@@ -36,10 +36,23 @@ def rotation():
     return {k: v == 'true' for k, v in re.findall(r'\[(IDLE_\w+)\]\s*=\s*(true|false)', ROTATION.read_text())}
 
 
-def write_rotation(on):
+def order():
+    """Play order (enum names) from idle_order; any screen missing from it goes on the end."""
+    m = re.search(r'idle_order\[\]\s*=\s*\{([^}]*)\}', ROTATION.read_text())
+    names = [n for n, _ in screens()]
+    got = [n for n in re.findall(r'IDLE_\w+', m.group(1)) if n in names] if m else []
+    return list(dict.fromkeys(got + names))
+
+
+def write_rotation(on, seq):
+    names = [n for n, _ in screens()]
+    seq = list(dict.fromkeys([n for n in seq if n in names] + names))  # every screen exactly once
     head = ROTATION.read_text().split('static const bool')[0]
-    rows = ''.join(f'    [{name}] = {"true" if on.get(name, True) else "false"},\n' for name, _ in screens())
-    ROTATION.write_text(head + 'static const bool idle_screen_on[IDLE_SCREENS] = {\n' + rows + '};\n')
+    rows = ''.join(f'    [{name}] = {"true" if on.get(name, True) else "false"},\n' for name in names)
+    ROTATION.write_text(head + 'static const bool idle_screen_on[IDLE_SCREENS] = {\n' + rows + '};\n\n'
+                        "// Play order; after boot the keyboard starts on the first one that's switched on.\n"
+                        'static const uint8_t idle_order[] = {\n' + ''.join(f'    {n},\n' for n in seq) + '};\n'
+                        '_Static_assert(sizeof(idle_order) == IDLE_SCREENS, "idle_order must list every screen once");\n')
 
 
 def build(label):
@@ -63,7 +76,8 @@ def state():
     on, files = rotation(), {}
     if (PREVIEWS / 'index.json').exists():
         files = json.loads((PREVIEWS / 'index.json').read_text())
-    return [{'name': n, 'title': TITLES.get(n[5:], n[5:].title()), 'desc': d, 'on': on.get(n, True), 'gif': files.get(n)} for n, d in screens()]
+    desc = dict(screens())
+    return [{'name': n, 'title': TITLES.get(n[5:], n[5:].title()), 'desc': desc[n], 'on': on.get(n, True), 'gif': files.get(n)} for n in order()]
 
 
 PAGE = r'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -91,10 +105,11 @@ main{padding:22px;display:flex;flex-wrap:wrap;gap:20px}
 </style>
 <header><h1>Right screen: idle screens</h1><span class="count" id="count"></span><span class="sp"></span>
 <input type="text" id="label" placeholder="name for the .uf2 (optional)">
+<button id="shuf" title="Shuffle the play order">Shuffle order</button><button id="reset" title="Back to the original order">Reset order</button>
 <button id="prev">Refresh previews</button><button class="primary" id="build">Build firmware</button></header>
 <pre id="log"></pre><main id="grid"></main>
 <script>
-let S = [];
+let S = [], ORIG = [];
 const $ = id => document.getElementById(id);
 function draw() {
   $('grid').innerHTML = '';
@@ -113,15 +128,21 @@ function draw() {
 }
 function count() { const n = S.filter(x => x.on).length; $('count').textContent = `${n} of ${S.length} in the rotation`; }
 function say(t, cls) { $('log').style.display = 'block'; $('log').className = cls || ''; $('log').textContent = t; }
-async function load() { S = await (await fetch('/state')).json(); draw(); }
+async function load() { S = await (await fetch('/state')).json(); ORIG = S.map(s => s.name); draw(); }
+const BASE = %s;
+$('shuf').onclick = () => {
+  for (let i = S.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [S[i], S[j]] = [S[j], S[i]]; }
+  draw(); say('New order (the numbers are the play order). Click “Build firmware” to use it.');
+};
+$('reset').onclick = () => { S.sort((a, b) => BASE.indexOf(a.name) - BASE.indexOf(b.name)); draw(); say('Original order. Click “Build firmware” to use it.'); };
 async function post(path, body) {
-  $('build').disabled = $('prev').disabled = true;
+  const btns = ['build', 'prev', 'shuf', 'reset'].map($); btns.forEach(b => b.disabled = true);
   try { return await (await fetch(path, {method: 'POST', body: JSON.stringify(body || {})})).json(); }
-  finally { $('build').disabled = $('prev').disabled = false; }
+  finally { btns.forEach(b => b.disabled = false); }
 }
 $('build').onclick = async () => {
   say('Building… (about a minute)');
-  const r = await post('/build', {on: Object.fromEntries(S.map(s => [s.name, s.on])), label: $('label').value});
+  const r = await post('/build', {on: Object.fromEntries(S.map(s => [s.name, s.on])), order: S.map(s => s.name), label: $('label').value});
   say(r.ok ? `Built ${r.uf2}\nFlash it to both halves (double-tap reset, drag onto the drive).\n\n${r.log}` : 'Build failed:\n\n' + r.log, r.ok ? 'ok' : 'bad');
 };
 $('prev').onclick = async () => { say('Rendering previews from the firmware code… (a minute or two)'); const r = await post('/previews'); say(r.ok ? 'Previews updated.' : 'Preview render failed:\n\n' + r.log, r.ok ? 'ok' : 'bad'); load(); };
@@ -145,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split('?')[0]
         if path == '/':
-            return self.send(PAGE, 'text/html; charset=utf-8')
+            return self.send(PAGE.replace('%s', json.dumps([n for n, _ in screens()]), 1), 'text/html; charset=utf-8')
         if path == '/state':
             return self.send(json.dumps(state()))
         if path.startswith('/previews/'):
@@ -171,7 +192,7 @@ class Handler(BaseHTTPRequestHandler):
                 on = {k: bool(v) for k, v in body.get('on', {}).items()}
                 if not any(on.values()):
                     return self.send(json.dumps({'ok': False, 'log': 'Keep at least one screen on.'}))
-                write_rotation(on)
+                write_rotation(on, body.get('order') or order())
                 return self.send(json.dumps(build(body.get('label', ''))))
             if self.path == '/previews':
                 return self.send(json.dumps(previews()))

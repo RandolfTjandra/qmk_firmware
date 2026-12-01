@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// Right-screen idle screens. The right screen rotates through these (every hour, or when
+// Right-screen idle screens. The right screen rotates through these (every half hour, or when
 // you type "kai"); the glitch effect and the ID-card swap run on top of whichever is shown.
 // Pure C (no QMK headers) so it can also be compiled on a desktop for previews.
 
@@ -41,10 +41,10 @@ typedef struct {
 // Call once with the katakana logo (raw 512-byte buffer); its art is reused by most screens.
 void idle_init(const uint8_t *logo);
 
-// The ID card normally swaps in on a timer. Pachinko instead asks for it right after a
+// The ID card swaps in when you type "ran". Pachinko also asks for it right after a
 // 大当り has played (idle_wants_card returns true once), and holds still until
 // idle_resume() is called as the card goes away; then it starts a fresh round.
-bool idle_card_on_timer(uint8_t screen);
+// idle_resume() on any other screen does nothing.
 bool idle_wants_card(uint8_t screen);
 void idle_resume(uint8_t screen);
 

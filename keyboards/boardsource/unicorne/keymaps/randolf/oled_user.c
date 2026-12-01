@@ -2,8 +2,8 @@
 // tools/gen_layers.py) with a scrolling WPM graph above and held-modifier icons underneath.
 // Right (secondary) screen: one of eight idle screens (idle_screens.c: living Chiikawa, echo,
 // train sign, synthwave, neon, katakana rain, hanko, typing-reactive) with a cyberpunk glitch
-// effect, swapping now and then to an "ID card" screen (QR code to GitHub). The idle screen
-// changes every hour, or when you type "kai".
+// effect. Typing "ran" swaps it to an "ID card" screen (QR code to GitHub). The idle screen
+// changes every half hour, or when you type "kai".
 // At power-on both screens first play the 開 gate animation for Kai (kai_boot.c), then
 // dissolve into their normal content.
 #include QMK_KEYBOARD_H
@@ -83,42 +83,43 @@ static void render_master(void) {
     oled_write_raw((const char *)out, sizeof(out)); // only changed bytes get sent to the screen
 }
 
-// Right screen: one of the idle screens (idle_screens.c), swapping now and then (through a
-// streak dissolve) to the ID card. The idle screen changes every hour, or when you type "kai".
+// Right screen: one of the idle screens (idle_screens.c), swapping (through a streak dissolve)
+// to the ID card when you type "ran". The idle screen changes every half hour, or on "kai".
 #define RIGHT_ALT ((const uint8_t *)randolf_idcard)
 
-#ifndef SWAP_MAIN_MS
-#    define SWAP_MAIN_MS 15000, 30000 // time on the idle screen before swapping (min, max)
-#endif
 #ifndef SWAP_ALT_MS
-#    define SWAP_ALT_MS 8000, 15000 // time on the ID card before swapping back (min, max)
+#    define SWAP_ALT_MS 8000, 15000 // time on the ID card before it goes back by itself (min, max)
 #endif
 #ifndef SWAP_TRANSITION_MS
 #    define SWAP_TRANSITION_MS 700
 #endif
 #ifndef IDLE_SCREEN_MS
-#    define IDLE_SCREEN_MS (60UL * 60 * 1000) // next idle screen every hour of uptime
+#    define IDLE_SCREEN_MS (30UL * 60 * 1000) // next idle screen every half hour of uptime
 #endif
 
-static uint8_t idle_screen = IDLE_CHIIKAWA; // the left half decides; synced to the right half
+static uint8_t idle_screen = 0; // the left half decides (idle_order); synced to the right half
 
-// ---- left half: the hourly timer and "kai" ----
+// ---- left half: the half-hour timer, "kai" and "ran" ----
 static uint32_t idle_screen_since = 0;
+static uint8_t  card_taps         = 0; // how many times "ran" was typed; sent to the right half
 
-#include "idle_rotation.h" // which screens are in the rotation (edit there, or with tools/screens.py)
+#include "idle_rotation.h" // which screens are in the rotation, and their order (edit there, or with tools/screens.py)
 
+static uint8_t idle_pos = 0; // where we are in idle_order
 
 static void next_idle_screen(void) {
-    for (int i = 0; i < IDLE_SCREENS; i++) { // the next one that's switched on
-        idle_screen = (idle_screen + 1) % IDLE_SCREENS;
+    for (int i = 0; i < IDLE_SCREENS; i++) { // the next one in idle_order that's switched on
+        idle_pos    = (idle_pos + 1) % IDLE_SCREENS;
+        idle_screen = idle_order[idle_pos] % IDLE_SCREENS;
         if (idle_screen_on[idle_screen]) break;
     }
     idle_screen_since = timer_read32();
 }
 
-// Typing the word "kai" (on its own, not inside another word) skips to the next screen.
+// Typed words. "kai" (at the start of a word) skips to the next screen. "ran" (as a whole
+// word, so "range" and "random" don't count) shows the ID card on the right screen.
 // Only taps count, so holding the home-row mods on A and K doesn't type anything here.
-static void kai_track(uint16_t keycode, keyrecord_t *record) {
+static void word_track(uint16_t keycode, keyrecord_t *record) {
     static uint8_t word_len = 0;
     static char    last[3];
     if (IS_QK_MOD_TAP(keycode) || IS_QK_LAYER_TAP(keycode)) {
@@ -126,37 +127,49 @@ static void kai_track(uint16_t keycode, keyrecord_t *record) {
         keycode = IS_QK_MOD_TAP(keycode) ? QK_MOD_TAP_GET_TAP_KEYCODE(keycode) : QK_LAYER_TAP_GET_TAP_KEYCODE(keycode);
     }
     if (IS_MODIFIER_KEYCODE(keycode) || IS_QK_MOMENTARY(keycode)) return; // shift etc. don't break a word
-    if (keycode < KC_A || keycode > KC_Z) {
-        word_len = 0; // space, punctuation, enter, backspace...
+    if (keycode < KC_A || keycode > KC_Z) { // space, punctuation, enter, backspace...
+        if (keycode != KC_BSPC && word_len == 3 && last[0] == 'r' && last[1] == 'a' && last[2] == 'n') card_taps++;
+        word_len = 0;
         return;
     }
     last[0] = last[1], last[1] = last[2], last[2] = (char)('a' + (keycode - KC_A));
-    if (++word_len == 3 && last[0] == 'k' && last[1] == 'a' && last[2] == 'i') next_idle_screen();
+    if (word_len < 255) word_len++;
+    if (word_len == 3 && last[0] == 'k' && last[1] == 'a' && last[2] == 'i') next_idle_screen();
 }
 
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
-    if (record->event.pressed && is_keyboard_master()) kai_track(keycode, record);
+    if (record->event.pressed && is_keyboard_master()) word_track(keycode, record);
     return true;
 }
 
-// ---- syncing the screen number to the right half ----
+// ---- syncing the screen number and "ran" count to the right half ----
+static uint8_t card_req = 0, card_seen = 0; // right half: the latest "ran" count, and the one acted on
+
 static void idle_screen_rpc(uint8_t in_len, const void *in, uint8_t out_len, void *out) {
-    if (in_len == 1) idle_screen = *(const uint8_t *)in % IDLE_SCREENS;
+    static bool first = true;
+    const uint8_t *msg = in;
+    if (in_len < 2) return;
+    idle_screen = msg[0] % IDLE_SCREENS;
+    card_req    = msg[1];
+    if (first) card_seen = card_req; // don't show the card for "ran"s typed before this half started
+    first = false;
 }
 
 void keyboard_post_init_user(void) {
-    if (!idle_screen_on[idle_screen]) next_idle_screen(); // the start screen is switched off: use the next one
+    idle_screen = idle_order[0] % IDLE_SCREENS;
+    if (!idle_screen_on[idle_screen]) next_idle_screen(); // the first screen is switched off: use the next one
     transaction_register_rpc(RPC_ID_USER_IDLE_SCREEN, idle_screen_rpc);
 }
 
 void housekeeping_task_user(void) {
     if (!is_keyboard_master()) return;
     static uint32_t last_sync = 0;
-    static uint8_t  synced    = 0xFF;
+    static uint8_t  synced = 0xFF, synced_taps = 0;
     if (timer_elapsed32(idle_screen_since) >= IDLE_SCREEN_MS) next_idle_screen();
-    // send when it changes, and every few seconds anyway (in case the right half restarted)
-    if (idle_screen != synced || timer_elapsed32(last_sync) > 3000) {
-        if (transaction_rpc_send(RPC_ID_USER_IDLE_SCREEN, 1, &idle_screen)) synced = idle_screen;
+    // send when something changes, and every few seconds anyway (in case the right half restarted)
+    if (idle_screen != synced || card_taps != synced_taps || timer_elapsed32(last_sync) > 3000) {
+        uint8_t msg[2] = {idle_screen, card_taps};
+        if (transaction_rpc_send(RPC_ID_USER_IDLE_SCREEN, sizeof(msg), msg)) synced = idle_screen, synced_taps = card_taps;
         last_sync = timer_read32();
     }
 }
@@ -166,7 +179,7 @@ static void render_secondary(void) {
     static uint8_t  buf[GLITCH_BUF_SIZE];   // what goes to the screen
     static uint8_t  frame[GLITCH_BUF_SIZE]; // the idle screen's current frame
     static uint8_t  snap[GLITCH_BUF_SIZE];  // frozen copy of what a transition is leaving
-    static bool     on_card = false, ready = false;
+    static bool     on_card = false, ready = false, card_from_win = false;
     static uint8_t  shown_screen;
     static uint32_t next_swap, screen_start, last_key;
     uint32_t        now = timer_read32();
@@ -192,42 +205,46 @@ static void render_secondary(void) {
     if (!ready) {
         memcpy(buf, frame, GLITCH_BUF_SIZE);
         glitch_seed(now ^ 0x5eed1234);
-        next_swap = now + glitch_random(SWAP_MAIN_MS);
+        next_swap = now;
         ready     = true;
     }
 
     bool active = !in.rest;
     if (!glitch_active()) {
-        if (idle_screen != shown_screen) { // next idle screen (hourly, or "kai"): glitch into it
+        if (idle_screen != shown_screen) { // next idle screen (half-hourly, or "kai"): glitch into it
             memcpy(snap, on_card ? RIGHT_ALT : frame, GLITCH_BUF_SIZE);
             shown_screen = idle_screen;
-            on_card      = false;
+            on_card = card_from_win = false;
             idle_seed(now); // so the random screens play out differently each time
+            idle_resume(shown_screen); // pachinko starts on a fresh round
             screen_start = now;
             in.t         = 0;
             idle_render(shown_screen, &in, frame);
             glitch_transition(now, SWAP_TRANSITION_MS, snap);
-            next_swap = now + SWAP_TRANSITION_MS + glitch_random(SWAP_MAIN_MS);
         } else {
-            // Most screens swap to the ID card on a timer. Pachinko only goes to it once a
-            // round's result has played, and starts a fresh round when the card leaves.
-            bool timed = on_card || idle_card_on_timer(shown_screen);
-            if (!active && on_card) {
-                next_swap = now; // going idle: head back to the idle screen before the screen times out
-            } else if (!active || !timed) {
-                next_swap = now + glitch_random(SWAP_MAIN_MS); // the swap timer only runs while typing
+            // The ID card shows when you type "ran", and after a pachinko 大当り (the board stays
+            // frozen behind it). It goes back by itself after a while, when you type "ran" again,
+            // or when you stop typing. Pachinko starts its next round once a win's card leaves.
+            bool ran  = card_req != card_seen;
+            card_seen = card_req;
+            bool swap = false;
+            if (on_card) {
+                if (!active) next_swap = now; // going idle: head back before the screen times out
+                swap = ran || (int32_t)(now - next_swap) >= 0;
+            } else if (active) {
+                card_from_win = idle_wants_card(shown_screen);
+                swap          = ran || card_from_win;
             }
-            bool swap = timed && (int32_t)(now - next_swap) >= 0;
-            if (!on_card && active && idle_wants_card(shown_screen)) swap = true;
             if (swap) {
                 memcpy(snap, on_card ? RIGHT_ALT : frame, GLITCH_BUF_SIZE);
                 on_card = !on_card;
-                if (!on_card) { // back from the card: pachinko starts its next round now
+                if (!on_card && card_from_win) { // back from a win's card: next pachinko round
                     idle_resume(shown_screen);
                     idle_render(shown_screen, &in, frame);
                 }
+                if (!on_card) card_from_win = false;
                 glitch_transition(now, SWAP_TRANSITION_MS, snap);
-                next_swap = now + SWAP_TRANSITION_MS + (on_card ? glitch_random(SWAP_ALT_MS) : glitch_random(SWAP_MAIN_MS));
+                next_swap = now + SWAP_TRANSITION_MS + glitch_random(SWAP_ALT_MS);
             }
         }
     }
