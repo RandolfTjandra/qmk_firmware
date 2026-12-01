@@ -15,7 +15,11 @@ OUT = KM / 'previews'
 BIN = OUT / '.harness'
 S, ON, OFF, BEZEL = 5, (215, 235, 255), (14, 16, 22), (40, 42, 48)
 # how long to simulate (ms), and when typing stops (so you see the face doze off etc.)
-RUNS = {'IDLE_CHIIKAWA': (20000, 4000), 'IDLE_REACTIVE': (11000, 8500), 'IDLE_PACHINKO': (45000, 45000), 'IDLE_MISSION': (30000, 30000)}
+RUNS = {'IDLE_CHIIKAWA': (20000, 4000), 'IDLE_REACTIVE': (11000, 8500), 'IDLE_PACHINKO': (45000, 45000), 'IDLE_MISSION': (30000, 30000),
+        # typing-reactive screens: speed up, hold, slow down, stop (see harness.c)
+        **{n: (16000, 12500) for n in ('IDLE_POND', 'IDLE_FIREWORKS', 'IDLE_SAND', 'IDLE_WARP', 'IDLE_TAPE', 'IDLE_SEISMO',
+                                     'IDLE_SODA', 'IDLE_STORM', 'IDLE_GARDEN', 'IDLE_SNOW')},
+        'IDLE_SCRATCH': (40000, 36500)}
 
 
 def screens():

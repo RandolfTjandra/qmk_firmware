@@ -23,7 +23,9 @@ PORT = 8765
 TITLES = {'CHIIKAWA': 'Chiikawa', 'ECHO': 'Echo', 'TRAIN': 'Train sign', 'SYNTH': 'Synthwave', 'NEON': 'Neon sign',
           'RAIN': 'Katakana rain', 'HANKO': 'Hanko', 'REACTIVE': 'Typing-reactive', 'CASSETTE': 'Cassette',
           'DAY': "Chiikawa's day", 'SAKURA': 'Sakura fall', 'LAVA': 'Lava lamp', 'SCOPE': 'Oscilloscope',
-          'PACHINKO': 'Pachinko', 'WANTED': 'Six stars', 'MISSION': 'Mission passed', 'DRIVE': 'Sunset drive', 'SKYLINE': 'Neon skyline'}
+          'PACHINKO': 'Pachinko', 'WANTED': 'Six stars', 'MISSION': 'Mission passed', 'DRIVE': 'Sunset drive', 'SKYLINE': 'Neon skyline',
+          'POND': 'Ripple pond', 'FIREWORKS': 'Fireworks', 'SAND': 'Sand timer', 'WARP': 'Warp', 'TAPE': 'Punch tape',
+          'SEISMO': 'Seismograph', 'SODA': 'Soda', 'STORM': 'Thunderstorm', 'SCRATCH': 'Scratch card', 'GARDEN': 'Garden', 'SNOW': 'Snow shake'}
 busy = threading.Lock()
 
 

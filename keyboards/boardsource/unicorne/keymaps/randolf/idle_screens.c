@@ -5,6 +5,7 @@
 // echoes simple bit operations. The canvas is converted to the panel's raw layout at the end.
 #include "idle_screens.h"
 #include "idle_art.h"
+#include <stdlib.h>
 #include <string.h>
 
 #define W 32
@@ -1334,6 +1335,608 @@ static void screen_skyline(const idle_in_t *in) {
         for (int i = 0, x = x0 + rep * tw; i < 5; x += kana7_wh[i][0] + 2, i++) glyph16(kana7[i], kana7_wh[i][1], H - 9, x, false);
 }
 
+// ---------------------------------------------------------------- 18: ripple pond (typing-reactive)
+typedef struct {
+    int8_t  x;
+    int16_t y;
+    uint8_t age, life, big;
+} ring_t;
+static ring_t rings[14];
+
+static void ring_draw(int x, int y, float rad, int fade) {
+    float lo = (rad - 0.55f) * (rad - 0.55f), hi = (rad + 0.55f) * (rad + 0.55f);
+    int   r0 = y - (int)rad - 1, r1 = y + (int)rad + 1;
+    for (int r = r0 < 14 ? 14 : r0; r <= r1 && r < H; r++)
+        for (int c = x - (int)rad - 1 < 0 ? 0 : x - (int)rad - 1; c <= x + (int)rad + 1 && c < W; c++) {
+            float dx = c - x, dy = r - y, d = dx * dx + dy * dy;
+            if (d >= lo && d <= hi && bayer(c, r) >= fade) set(c, r);
+        }
+}
+
+static void screen_pond(const idle_in_t *in) {
+    memset(cv, 0, sizeof(cv));
+    kana7_row(3, 0, true);
+    if (!in->rest) {
+        if (in->key)
+            for (int i = 0; i < 14; i++)
+                if (!rings[i].life) {
+                    rings[i] = (ring_t){(int8_t)rnd_range(4, 27), (int16_t)rnd_range(26, 118), 0, (uint8_t)(16 + in->wpm / 6), in->wpm > 90};
+                    break;
+                }
+        for (int i = 0; i < 14; i++)
+            if (rings[i].life && ++rings[i].age > rings[i].life) rings[i].life = 0;
+    }
+    for (int i = 0; i < 14; i++) {
+        ring_t *g = &rings[i];
+        if (!g->life) continue;
+        float rad  = 0.8f + g->age * 0.75f;
+        int   fade = g->age * 16 / g->life; // thins out as it spreads (bayer 0..15)
+        if (g->age < 3) set(g->x, g->y), set(g->x, g->y - 1);  // the splash
+        ring_draw(g->x, g->y, rad, fade);
+        if (rad > 5) ring_draw(g->x, g->y, rad - 4, fade + 3);  // a second, fainter ring inside
+        if (g->big && rad > 9) ring_draw(g->x, g->y, rad - 8, fade + 6);
+    }
+}
+
+// ---------------------------------------------------------------- 19: fireworks (typing-reactive)
+typedef struct {
+    float   x, y, vx, vy;
+    uint8_t life;
+} spark_t;
+static spark_t rockets[6], sparks[90];
+
+static void screen_fireworks(const idle_in_t *in) {
+    memset(cv, 0, sizeof(cv));
+    kana7_row(H - 9, 0, true);   // the name sits at the bottom, like the crowd watching
+    cv[H - 11] = 0xFFFFFFFFu;    // ground
+    if (!in->rest) {
+        if (in->key)
+            for (int i = 0; i < 6; i++)
+                if (!rockets[i].life) {
+                    rockets[i] = (spark_t){(float)rnd_range(5, 26), H - 12, (frnd() - 0.5f) * 0.3f, -(3.0f + frnd() * 1.2f), 1};
+                    break;
+                }
+        for (int i = 0; i < 6; i++) {
+            spark_t *k = &rockets[i];
+            if (!k->life) continue;
+            k->x += k->vx, k->y += k->vy, k->vy += 0.07f;
+            if (k->vy > -0.5f) { // top of the climb: burst
+                k->life = 0;
+                int n = 20 + in->wpm / 5, ring = rnd() >> 16 & 1;
+                for (int j = 0, made = 0; j < 90 && made < n; j++)
+                    if (!sparks[j].life) {
+                        float a = made * 6.2831853f / n + frnd() * 0.2f, v = ring ? 1.9f : 0.8f + frnd() * 1.4f;
+                        sparks[j] = (spark_t){k->x, k->y, fcos(a) * v * 0.7f, fsin(a) * v, (uint8_t)rnd_range(20, 32)};
+                        made++;
+                    }
+            }
+        }
+        for (int j = 0; j < 90; j++) {
+            spark_t *s = &sparks[j];
+            if (!s->life) continue;
+            s->x += s->vx, s->y += s->vy, s->vx *= 0.94f, s->vy = s->vy * 0.94f + 0.035f;
+            if (--s->life == 0 || s->x < 0 || s->x >= W || s->y >= H - 12) s->life = 0;
+        }
+    }
+    for (int i = 0; i < 6; i++)
+        if (rockets[i].life) {
+            int x = (int)(rockets[i].x + 0.5f), y = (int)rockets[i].y;
+            for (int t = 0; t < 4; t++)
+                if (t < 2 || (y + t) % 2) set(x, y + t); // rocket and its sputtering trail
+        }
+    for (int j = 0; j < 90; j++) {
+        spark_t *s = &sparks[j];
+        if (!s->life || (s->life < 7 && (s->life + j) % 2)) continue; // dying sparks twinkle
+        int x = (int)(s->x + 0.5f), y = (int)(s->y + 0.5f);
+        if (y >= 0 && y < H - 12) set(x, y);
+        if (s->life > 22 && y - 1 >= 0) set(x, y - 1); // fresh sparks have a short tail
+    }
+}
+
+// ---------------------------------------------------------------- 20: sand timer (typing-reactive)
+#define SD_TOP 15 // sand falls from the spout here
+static uint32_t sand[H];
+static int      sd_drain = 0; // frames into draining (0 = filling)
+
+static void sand_step(bool floor) {
+    for (int r = H - 1; r >= SD_TOP; r--) {
+        uint32_t row = sand[r];
+        if (!row) continue;
+        bool ltr = rnd() >> 16 & 1;
+        for (int k = 0; k < W; k++) {
+            int c = ltr ? k : W - 1 - k;
+            if (!(row >> c & 1)) continue;
+            if (r == H - 1) {
+                if (!floor) sand[r] &= ~(1u << c); // floor open: it falls out
+                continue;
+            }
+            int dirs[3] = {0, ltr ? -1 : 1, ltr ? 1 : -1};
+            for (int d = 0; d < 3; d++) {
+                int nc = c + dirs[d];
+                if (nc < 0 || nc >= W || (sand[r + 1] >> nc & 1)) continue;
+                sand[r] &= ~(1u << c), sand[r + 1] |= 1u << nc;
+                break;
+            }
+        }
+    }
+}
+
+static void screen_sand(const idle_in_t *in) {
+    memset(cv, 0, sizeof(cv));
+    kana7_row(2, 0, true);
+    if (!in->rest) {
+        if (sd_drain) {
+            for (int i = 0; i < 2; i++) sand_step(false);
+            bool empty = true;
+            for (int r = 0; r < H; r++) empty &= !sand[r];
+            if (++sd_drain > 30 && empty) sd_drain = 0;
+        } else {
+            if (in->key) {
+                int n = 2 + (in->wpm > 60) + (in->wpm > 100);
+                for (int i = 0; i < n; i++) sand[SD_TOP + i] |= 1u << (15 + (rnd() >> 16 & 1));
+            }
+            sand_step(true);
+            if ((sand[SD_TOP + 6] & span(10, 21)) == span(10, 21)) sd_drain = 1; // full to the spout: open the floor
+        }
+    }
+    for (int r = 0; r < H; r++) cv[r] |= sand[r];
+    cv[SD_TOP - 3] |= span(12, 19), cv[SD_TOP - 2] |= span(13, 18) & ~span(15, 16), cv[SD_TOP - 1] |= 1u << 14 | 1u << 17; // spout
+    if (sd_drain && (sd_drain / 3) % 2) cv[H - 1] &= 0x0F0F0F0Fu; // the floor flickers open
+}
+
+// ---------------------------------------------------------------- 21: warp (typing-reactive)
+typedef struct {
+    float x, y, z;
+} star_t;
+static star_t wstars[44];
+static float  wp_speed = 0, wp_kick = 0;
+
+static void star_new(star_t *s, float z) { s->x = frnd() * 2 - 1, s->y = frnd() * 2 - 1, s->z = z; }
+static bool star_xy(const star_t *s, float z, int *c, int *r) {
+    *c = (int)(16 + s->x / z * 9), *r = (int)(60 + s->y / z * 34);
+    return *c >= 0 && *c < W && *r >= 0 && *r < H - 12;
+}
+
+static void screen_warp(const idle_in_t *in) {
+    static bool ready = false;
+    if (!ready)
+        for (int i = 0; i < 44; i++) star_new(&wstars[i], 0.2f + frnd() * 3), ready = true;
+    memset(cv, 0, sizeof(cv));
+    kana7_row(H - 9, 0, true);
+    if (!in->rest) {
+        float want = 0.004f + in->wpm * 0.00045f;
+        wp_speed += (want - wp_speed) * 0.08f;
+        if (in->key) wp_kick += 0.02f;
+        wp_kick *= 0.85f;
+    }
+    float v = in->rest ? 0 : wp_speed + wp_kick;
+    for (int i = 0; i < 44; i++) {
+        star_t *s  = &wstars[i];
+        float   z0 = s->z;
+        s->z -= v * (1 + s->z);
+        int c, r, c0, r0;
+        if (s->z < 0.05f || !star_xy(s, s->z, &c, &r)) {
+            star_new(s, 2.5f + frnd() * 0.7f);
+            continue;
+        }
+        if (!star_xy(s, z0, &c0, &r0)) c0 = c, r0 = r;
+        int n = abs(r - r0) > abs(c - c0) ? abs(r - r0) : abs(c - c0); // streak from where it was
+        for (int k = 0; k <= n; k++) set(c0 + (c - c0) * k / (n ? n : 1), r0 + (r - r0) * k / (n ? n : 1));
+        if (s->z < 0.4f) set(c + 1, r); // close stars are bigger
+    }
+    cv[H - 12] |= 0x11111111u << ((in->t / FRAME_MS) % 4 * (v > 0.03f)); // dashed bow line, runs when fast
+}
+
+// ---------------------------------------------------------------- 22: punch tape (typing-reactive)
+#define PT_HEAD 100 // punch head rows
+#define PT_PITCH 4
+static const char pt_msg[] = "RANDOLF ";
+static uint8_t    pt_row[40]; // punched codes, newest first
+static int        pt_n = 0, pt_scroll = 0, pt_thunk = 0, pt_chad_y[8], pt_chad_x[8], pt_bin = 0;
+
+static void screen_tape(const idle_in_t *in) {
+    memset(cv, 0, sizeof(cv));
+    kana7_row(3, 0, true);
+    if (!in->rest) {
+        if (in->key) {
+            memmove(pt_row + 1, pt_row, sizeof(pt_row) - 1);
+            uint8_t code = (uint8_t)pt_msg[pt_n++ % (sizeof(pt_msg) - 1)];
+            pt_row[0]    = code;
+            pt_scroll    = PT_PITCH, pt_thunk = 3;
+            for (int b = 0, k = 0; b < 8 && k < 8; b++)
+                if (code >> b & 1)
+                    for (; k < 8; k++)
+                        if (!pt_chad_y[k]) {
+                            pt_chad_y[k] = PT_HEAD + 8, pt_chad_x[k] = 6 + b * 3 + (b > 2 ? 3 : 0);
+                            break;
+                        }
+        }
+        if (pt_scroll) pt_scroll--;
+        if (pt_thunk) pt_thunk--;
+        for (int k = 0; k < 8; k++)
+            if (pt_chad_y[k] && (pt_chad_y[k] += 2) >= H - 4) {
+                pt_chad_y[k] = 0;
+                if (++pt_bin > 60) pt_bin = 0; // emptied
+            }
+    }
+    for (int r = 12; r < PT_HEAD + 4; r++) cv[r] |= 1u << 3 | 1u << 28; // tape edges
+    for (int i = 0; i < 40; i++) { // punched rows move up from the head
+        int y = PT_HEAD - 2 - i * PT_PITCH - pt_scroll;
+        if (y < 13) break;
+        for (int b = 0; b < 8; b++)
+            if (pt_row[i] >> b & 1) {
+                int x = 6 + b * 3 + (b > 2 ? 3 : 0);
+                cv[y] |= 3u << x, cv[y + 1] |= 3u << x;
+            }
+        set(15, y), set(16, y); // sprocket hole
+    }
+    for (int r = 13; r < PT_HEAD + 4; r += 1) // unpunched sprocket track continues below
+        if ((PT_HEAD - 2 - r - pt_scroll) % PT_PITCH == 0 && r > PT_HEAD - 2) set(15, r), set(16, r);
+    int hd = PT_HEAD + (pt_thunk ? 1 : 0); // punch head: a box across the tape
+    cv[hd] |= span(1, 30), cv[hd + 7] |= span(1, 30);
+    for (int r = hd; r <= hd + 7; r++) cv[r] |= 1u << 1 | 1u << 30;
+    cv[hd + 3] |= span(5, 26) & 0x6DB6DB6Du;
+    for (int k = 0; k < 8; k++)
+        if (pt_chad_y[k]) set(pt_chad_x[k], pt_chad_y[k]);
+    int pile = pt_bin / 12; // chad bin at the bottom fills up
+    cv[H - 1] |= span(4, 27);
+    for (int r = 0; r < pile; r++) cv[H - 2 - r] |= span(6, 25) & (r % 2 ? 0x55555555u : 0xAAAAAAAAu);
+    for (int r = H - 7; r < H; r++) cv[r] |= 1u << 4 | 1u << 27;
+}
+
+// ---------------------------------------------------------------- 23: seismograph (typing-reactive)
+#define SG_PEN 112 // the pen writes here; the paper moves up
+static int8_t sg_hist[H];
+static float  sg_amp = 0, sg_ph = 0;
+static int    sg_scroll = 0;
+
+static void screen_seismo(const idle_in_t *in) {
+    memset(cv, 0, sizeof(cv));
+    kana7_row(3, 0, true);
+    cv[13] |= span(0, W - 1);
+    if (!in->rest) {
+        if (in->key) sg_amp += 3.0f + in->wpm / 22.0f;
+        if (sg_amp > 11) sg_amp = 11;
+        sg_amp *= 0.84f;
+        sg_ph += 1.7f + frnd() * 1.0f;
+        memmove(sg_hist + 1, sg_hist, sizeof(sg_hist) - 1);
+        sg_hist[0] = (int8_t)(sg_amp * fsin(sg_ph) + (sg_amp > 1 ? (frnd() - 0.5f) * 1.6f : 0));
+        sg_scroll++;
+    }
+    for (int r = 15; r <= SG_PEN; r++) { // paper rails and minute ticks, moving with the paper
+        if ((r + sg_scroll) % 3 == 0) cv[r] |= 1u << 0 | 1u << 31;
+        if ((r + sg_scroll) % 16 == 0) cv[r] |= span(0, 2) | span(29, 31);
+    }
+    for (int i = 0; SG_PEN - i > 15; i++) {
+        int x0 = 16 + sg_hist[i], x1 = 16 + sg_hist[i + 1];
+        cv[SG_PEN - i] |= span(x0 < x1 ? x0 : x1, x0 < x1 ? x1 : x0);
+    }
+    int px = 16 + sg_hist[0]; // the pen and its arm down to the base
+    for (int r = SG_PEN + 1; r <= 121; r++) set(px + (16 - px) * (r - SG_PEN) / (121 - SG_PEN), r);
+    cv[SG_PEN + 1] |= span(px - 1, px + 1);
+    for (int r = 122; r < H; r++) cv[r] |= r == 122 || r == H - 1 ? span(6, 25) : 1u << 6 | 1u << 25;
+}
+
+// ---------------------------------------------------------------- 24: soda (typing-reactive)
+#define SO_SURF 16
+typedef struct {
+    float   x, y, ph;
+    uint8_t rad, live;
+} bub_t;
+static bub_t   bubs[28];
+static uint8_t pops[8][3]; // x, frames left, unused
+static float   so_slosh = 0, so_t = 0;
+static const uint8_t so_spots[3] = {6, 15, 25}; // bubbles stream up from scratches in the glass
+
+static int so_surf(int c) { return SO_SURF + (int)(so_slosh * fsin(c * 0.55f + so_t) + 0.5f); }
+
+static void screen_soda(const idle_in_t *in) {
+    memset(cv, 0, sizeof(cv));
+    kana7_row(3, 0, true);
+    if (!in->rest) {
+        so_t += 0.35f, so_slosh *= 0.96f;
+        if (in->key) {
+            so_slosh += 0.25f;
+            int n = 1 + (in->wpm > 60) + (in->wpm > 100);
+            for (int k = 0; k < n; k++)
+                for (int i = 0; i < 28; i++)
+                    if (!bubs[i].live) {
+                        int big = in->wpm < 50 ? rnd_range(1, 2) : rnd_range(0, 1); // slow typing: fat bubbles
+                        bubs[i] = (bub_t){so_spots[rnd() % 3] + frnd() * 2 - 1, 123, frnd() * 6, (uint8_t)big, 1};
+                        break;
+                    }
+        }
+        if (so_slosh > 1.6f) so_slosh = 1.6f;
+        for (int i = 0; i < 28; i++) {
+            bub_t *b = &bubs[i];
+            if (!b->live) continue;
+            b->y -= 0.5f + b->rad * 0.35f + (123 - b->y) * 0.006f, b->ph += 0.3f;
+            if (b->y - b->rad <= so_surf((int)b->x) + 1) { // reaches the top: pop
+                b->live = 0;
+                for (int k = 0; k < 8; k++)
+                    if (!pops[k][1]) { pops[k][0] = (uint8_t)b->x, pops[k][1] = 4; break; }
+            }
+        }
+        for (int k = 0; k < 8; k++)
+            if (pops[k][1]) pops[k][1]--;
+    }
+    for (int c = 1; c < W - 1; c++) set(c, so_surf(c));
+    for (int r = SO_SURF - 3; r < H; r++) cv[r] |= 1u << 0 | 1u << 31; // the glass
+    cv[H - 1] |= span(0, W - 1);
+    for (int i = 0; i < 28; i++) {
+        bub_t *b = &bubs[i];
+        if (!b->live) continue;
+        int x = (int)(b->x + fsin(b->ph) * 0.9f + 0.5f), y = (int)(b->y + 0.5f);
+        if (b->rad == 0) set(x, y);
+        else ring_draw(x, y, b->rad, 0);
+    }
+    for (int k = 0; k < 8; k++)
+        if (pops[k][1]) { // a little spray above the surface
+            int x = pops[k][0], s = so_surf(x), up = 5 - pops[k][1];
+            set(x - up, s - 1 - up / 2), set(x + up, s - 1 - up / 2);
+            if (pops[k][1] > 2) set(x, s - 2 - up);
+        }
+}
+
+// ---------------------------------------------------------------- 25: thunderstorm (typing-reactive)
+#define ST_GROUND (H - 12)
+static int     st_charge = 0, st_bolt = 0;
+static int8_t  st_path[H];
+static uint32_t st_branch[H];
+static struct {
+    int8_t  x;
+    int16_t y;
+} st_rain[32];
+static float st_drift = 0;
+
+static int st_cloud_bot(int c) { return 20 + (int)(3 * fsin(c * 0.5f + st_drift) + 2 * fsin(c * 1.3f - st_drift * 0.7f)); }
+
+static void st_strike(void) {
+    int x = rnd_range(8, 23);
+    memset(st_path, -1, sizeof(st_path)), memset(st_branch, 0, sizeof(st_branch));
+    for (int r = st_cloud_bot(x); r < ST_GROUND; r++) {
+        int j = rnd() % 7;
+        x += j == 0 ? -2 : j == 1 ? 2 : j < 4 ? -1 : j < 6 ? 1 : 0;
+        x = x < 3 ? 3 : x > 28 ? 28 : x;
+        st_path[r] = (int8_t)x;
+        if (r % 23 == 9 && r < ST_GROUND - 30) { // a fork that fizzles out
+            int bx = x, d = rnd() & 1 ? 1 : -1, len = rnd_range(10, 22);
+            for (int k = 1; k < len && r + k < ST_GROUND; k++) {
+                if (rnd() % 3) bx += d;
+                if (bx >= 0 && bx < W) st_branch[r + k] |= 1u << bx;
+            }
+        }
+    }
+    st_bolt = 9;
+}
+
+static void screen_storm(const idle_in_t *in) {
+    memset(cv, 0, sizeof(cv));
+    if (!in->rest) {
+        st_drift += 0.03f;
+        if (in->key) {
+            st_charge += 9 + in->wpm / 6;
+            for (int k = 0; k < 1 + (in->wpm > 70); k++)
+                for (int i = 0; i < 32; i++)
+                    if (st_rain[i].y <= 0) { st_rain[i].x = (int8_t)rnd_range(0, 33), st_rain[i].y = (int16_t)st_cloud_bot(16); break; }
+        } else if (st_charge > 0) st_charge--;
+        if (st_bolt) st_bolt--;
+        else if (st_charge >= 256) st_charge = 0, st_strike();
+        for (int i = 0; i < 32; i++)
+            if (st_rain[i].y > 0) {
+                st_rain[i].y += 5;
+                if (st_rain[i].y % 2) st_rain[i].x--;
+                if (st_rain[i].y >= ST_GROUND) st_rain[i].y = 0;
+            }
+    }
+    int glow = st_charge * 16 / 256; // the cloud flickers more as it charges
+    for (int c = 0; c < W; c++) {
+        int bot = st_cloud_bot(c);
+        for (int r = 0; r <= bot; r++) {
+            bool on = r == bot || r == bot - 1 ? true : bayer(c, r) < 5;
+            if (!in->rest && glow > 4 && (int)(rnd() % 40) < glow - 4) on = !on;
+            if (on) set(c, r);
+        }
+    }
+    for (int i = 0; i < 32; i++)
+        if (st_rain[i].y > 0)
+            for (int k = 0; k < 3; k++) set(st_rain[i].x + k / 2, st_rain[i].y - k);
+    cv[ST_GROUND] |= span(0, W - 1);
+    kana7_row(H - 9, 0, true);
+    if (st_bolt) {
+        for (int r = 0; r < ST_GROUND; r++) {
+            uint32_t m = st_branch[r];
+            if (st_path[r] >= 0) m |= (st_bolt > 3 ? 3u : 1u) << st_path[r];
+            if (st_bolt <= 2) m &= checker(r);
+            cv[r] = (cv[r] & ~(m << 1 | m >> 1)) | m;
+        }
+        if (st_bolt > 5) { // the hit: sparks on the ground
+            int x = st_path[ST_GROUND - 1];
+            for (int k = 1; k < 4; k++) set(x - k * 2, ST_GROUND - k), set(x + k * 2, ST_GROUND - k);
+        }
+        if (st_bolt == 9 || st_bolt == 7)
+            for (int r = 0; r < H; r++) cv[r] = ~cv[r]; // flash
+    }
+}
+
+// ---------------------------------------------------------------- 26: scratch card (typing-reactive)
+#define SC_PITCH 5
+#define SC_ROWS (H / SC_PITCH + 1)
+#define SC_LEN (SC_ROWS * 28)
+static uint32_t sc_mask[H];
+static int      sc_pos = 0, sc_done = 0;
+
+static void sc_xy(int p, int *x, int *y) {
+    int row = p / 28, k = p % 28;
+    *y = 1 + row * SC_PITCH, *x = row % 2 ? 29 - k : 2 + k;
+}
+static void sc_scratch(int x, int y, int rad) {
+    for (int r = y - rad - 1; r <= y + rad + 1; r++)
+        for (int c = x - rad - 1; c <= x + rad + 1; c++) {
+            int d = (c - x) * (c - x) + (r - y) * (r - y), edge = (int)(hash((uint32_t)(r * 32 + c)) % 3);
+            if (r >= 0 && r < H && c >= 0 && c < W && d <= rad * rad + edge) sc_mask[r] |= 1u << c;
+        }
+}
+
+static void screen_scratch(const idle_in_t *in) {
+    if (!in->rest) {
+        if (sc_pos < SC_LEN) {
+            if (in->key) {
+                int step = 3 + in->wpm / 40, rad = in->wpm > 90 ? 4 : 3;
+                for (int k = 0; k < step && sc_pos < SC_LEN; k++, sc_pos++) {
+                    int x, y;
+                    sc_xy(sc_pos, &x, &y);
+                    sc_scratch(x, y, rad);
+                }
+            }
+        } else if (++sc_done > 110) sc_pos = sc_done = 0;
+        if (sc_done > 70) // the foil wipes back on from the top
+            for (int r = 0; r < (sc_done - 70) * 4 && r < H; r++) sc_mask[r] = 0;
+    }
+    for (int r = 0; r < H; r++) {
+        uint32_t foil = dither_mask(r, 4) | (hash((uint32_t)r * 7919u) & hash((uint32_t)r * 104729u) & 0x11111111u);
+        cv[r] = (logo[r] & sc_mask[r]) | (foil & ~sc_mask[r]);
+    }
+    if (!in->rest && sc_done && sc_done < 14 && (sc_done / 3) % 2)
+        for (int r = 0; r < H; r++) cv[r] = ~cv[r];
+    if (sc_pos < SC_LEN && sc_pos) { // the coin, resting where it stopped
+        int x, y;
+        sc_xy(sc_pos, &x, &y);
+        for (int r = y - 3; r <= y + 3; r++)
+            if (r >= 0 && r < H) cv[r] &= ~span(x - 3, x + 3);
+        ring_draw(x, y, 2.6f, 0);
+        set(x, y);
+    }
+}
+
+// ---------------------------------------------------------------- 27: garden (typing-reactive)
+#define GD_POT 114
+typedef struct {
+    float   x, dir;
+    int16_t y;
+    uint8_t len, max, live;
+} tip_t;
+static tip_t    gd_tip[7];
+static uint32_t gd_plant[H], gd_flower[H];
+static int      gd_rr = 0, gd_wilt = 0;
+static bool     gd_ready = false;
+static const uint8_t gd_bloom[5] = {0x04, 0x0E, 0x1B, 0x0E, 0x04};
+
+static void gd_reset(void) {
+    memset(gd_tip, 0, sizeof(gd_tip)), memset(gd_plant, 0, sizeof(gd_plant)), memset(gd_flower, 0, sizeof(gd_flower));
+    gd_tip[0] = (tip_t){16, 0, GD_POT - 1, 0, 120, 1};
+    gd_wilt = 0, gd_ready = true;
+}
+
+static void gd_grow(void) {
+    for (int n = 0; n < 7; n++) {
+        tip_t *t = &gd_tip[gd_rr = (gd_rr + 1) % 7];
+        if (!t->live) continue;
+        t->dir += (frnd() - 0.5f) * 0.35f;
+        if (t->x < 6) t->dir += 0.15f;
+        if (t->x > 25) t->dir -= 0.15f;
+        t->dir = t->dir < -0.8f ? -0.8f : t->dir > 0.8f ? 0.8f : t->dir;
+        t->x += t->dir, t->y--, t->len++;
+        int x = (int)(t->x + 0.5f);
+        gd_plant[t->y] |= 1u << x;
+        if (gd_rr == 0 && t->y > 85) gd_plant[t->y] |= 1u << (x + 1); // thick trunk
+        if (t->len % 9 == 5) { // a leaf
+            int s = t->dir > 0 ? -1 : 1;
+            gd_plant[t->y] |= sh(1u << x, s) | sh(1u << x, 2 * s);
+            gd_plant[t->y - 1] |= sh(1u << x, 2 * s) | sh(1u << x, 3 * s);
+        }
+        if (t->len % 16 == 10 && t->y > 40)
+            for (int k = 0; k < 7; k++)
+                if (!gd_tip[k].live) {
+                    gd_tip[k] = (tip_t){t->x, t->dir > 0 ? -0.6f : 0.6f, t->y, 0, (uint8_t)rnd_range(20, 45), 1};
+                    break;
+                }
+        if (t->y <= 18 || t->len >= t->max) { // blooms
+            t->live = 0;
+            for (int k = 0; k < 5; k++)
+                if (t->y - 4 + k >= 0) gd_flower[t->y - 4 + k] |= sh(gd_bloom[k], x - 2);
+        }
+        return;
+    }
+}
+
+static void screen_garden(const idle_in_t *in) {
+    if (!gd_ready) gd_reset();
+    bool alive = false;
+    for (int k = 0; k < 7; k++) alive |= gd_tip[k].live;
+    if (!in->rest) {
+        if (alive && in->key)
+            for (int k = 0; k < 2 + in->wpm / 40; k++) gd_grow();
+        if (!alive && ++gd_wilt > 130) gd_reset();
+    }
+    memset(cv, 0, sizeof(cv));
+    kana7_row(3, 0, true);
+    int fade = gd_wilt < 70 ? 16 : 16 - (gd_wilt - 70) * 16 / 50, fall = gd_wilt < 60 ? 0 : (gd_wilt - 60) * 2;
+    for (int r = 12; r < GD_POT; r++) {
+        cv[r] |= gd_plant[r] & dither_mask(r, fade < 0 ? 0 : fade);
+        int fr = r - fall; // petals drop off
+        if (fr >= 0) cv[r] |= gd_flower[fr];
+    }
+    for (int r = GD_POT; r < H; r++) { // the pot
+        int in_ = (r - GD_POT) / 4;
+        cv[r] |= r < GD_POT + 2 ? span(8, 23) : r == H - 1 ? span(9 + in_, 22 - in_) : 1u << (9 + in_) | 1u << (22 - in_);
+    }
+}
+
+// ---------------------------------------------------------------- 28: snow shake (typing-reactive)
+#define SN_MAX 110
+typedef struct {
+    float x, y, vx, vy;
+} flake_t;
+static flake_t  flakes[SN_MAX];
+static int      sn_n = 0;
+static uint32_t sn_pile[H];
+static bool     sn_ready = false;
+
+static bool sn_solid(int c, int r) { return c < 0 || c >= W || r >= H || (r >= 0 && ((logo[r] | sn_pile[r]) >> c & 1)); }
+
+static void screen_snow(const idle_in_t *in) {
+    if (!sn_ready) {
+        for (int r = H - 3; r < H; r++) sn_pile[r] = ~0u;
+        for (int i = 0; i < 60; i++) flakes[sn_n++] = (flake_t){frnd() * 31, frnd() * 100, 0, 0.3f};
+        sn_ready = true;
+    }
+    if (!in->rest) {
+        if (in->key) { // shake: knock snow off whatever it's sitting on
+            float kick = 0.8f + in->wpm / 60.0f;
+            for (int k = 0, n = 3 + in->wpm / 12; k < n * 4 && n && sn_n < SN_MAX; k++) {
+                int c = rnd() % W;
+                for (int r = 0; r < H; r++)
+                    if (sn_pile[r] >> c & 1) {
+                        if (r > 0 && sn_solid(c, r - 1)) break;
+                        sn_pile[r] &= ~(1u << c), n--;
+                        flakes[sn_n++] = (flake_t){c, r, (frnd() - 0.5f) * kick, -(0.4f + frnd() * 0.6f) * kick};
+                        break;
+                    }
+            }
+            for (int i = 0; i < sn_n; i++) flakes[i].vx += (frnd() - 0.5f) * kick * 0.6f, flakes[i].vy -= frnd() * kick * 0.3f;
+        }
+        for (int i = 0; i < sn_n; i++) {
+            flake_t *f = &flakes[i];
+            f->vy = f->vy + 0.035f > 0.55f ? 0.55f : f->vy + 0.035f;
+            f->vx = f->vx * 0.9f + (frnd() - 0.5f) * 0.12f;
+            float nx = f->x + f->vx, ny = f->y + f->vy;
+            if (nx < 0) nx = 0, f->vx = -f->vx;
+            if (nx > W - 1) nx = W - 1, f->vx = -f->vx;
+            if (ny < 0) ny = 0, f->vy = -f->vy * 0.3f;
+            int c = (int)(nx + 0.5f), r = (int)(ny + 0.5f), c0 = (int)(f->x + 0.5f), r0 = (int)(f->y + 0.5f);
+            if (!sn_solid(c, r)) { f->x = nx, f->y = ny; continue; }
+            if (f->vy < 0) { f->vy = 0; continue; }
+            int s = rnd() & 1 ? 1 : -1; // slide off a corner, or settle
+            if (!sn_solid(c0 + s, r0 + 1)) f->x = c0 + s, f->y = r0 + 1;
+            else if (!sn_solid(c0 - s, r0 + 1)) f->x = c0 - s, f->y = r0 + 1;
+            else if (!sn_solid(c0, r0) && r0 >= 0) sn_pile[r0] |= 1u << c0, flakes[i--] = flakes[--sn_n];
+        }
+    }
+    for (int r = 0; r < H; r++) cv[r] = (logo[r] & ~(logo[r] >> 1 & logo[r] << 1 & (r > 0 ? logo[r - 1] : 0) & (r < H - 1 ? logo[r + 1] : 0))) | sn_pile[r];
+    for (int i = 0; i < sn_n; i++) set((int)(flakes[i].x + 0.5f), (int)(flakes[i].y + 0.5f));
+}
+
 // ---------------------------------------------------------------- entry points
 
 bool idle_wants_card(uint8_t screen) {
@@ -1378,6 +1981,17 @@ void idle_render(uint8_t screen, const idle_in_t *in, uint8_t *raw) {
         case IDLE_MISSION: screen_mission(in); break;
         case IDLE_DRIVE: screen_drive(in); break;
         case IDLE_SKYLINE: screen_skyline(in); break;
+        case IDLE_POND: screen_pond(in); break;
+        case IDLE_FIREWORKS: screen_fireworks(in); break;
+        case IDLE_SAND: screen_sand(in); break;
+        case IDLE_WARP: screen_warp(in); break;
+        case IDLE_TAPE: screen_tape(in); break;
+        case IDLE_SEISMO: screen_seismo(in); break;
+        case IDLE_SODA: screen_soda(in); break;
+        case IDLE_STORM: screen_storm(in); break;
+        case IDLE_SCRATCH: screen_scratch(in); break;
+        case IDLE_GARDEN: screen_garden(in); break;
+        case IDLE_SNOW: screen_snow(in); break;
         default: screen_chiikawa(in); break;
     }
     memset(raw, 0, IDLE_BUF_SIZE);

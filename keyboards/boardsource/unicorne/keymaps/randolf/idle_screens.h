@@ -25,6 +25,17 @@ enum {
     IDLE_MISSION,  // MISSION PASSED stamp and rolling cash, or now and then WASTED
     IDLE_DRIVE,    // sunset drive: palms passing on a road toward a striped sun
     IDLE_SKYLINE,  // neon towers, a helicopter searchlight, ランドルフ on a news ticker
+    IDLE_POND,     // ripple pond: every key drops a stone, fast typing makes bigger rings
+    IDLE_FIREWORKS, // fireworks: every key launches a rocket that bursts into sparks
+    IDLE_SAND,     // sand timer: keys pour sand; full to the spout, the floor opens and drains
+    IDLE_WARP,     // warp: stars stream past at your typing speed
+    IDLE_TAPE,     // punch tape: every key punches a row spelling RANDOLF; chads fill a bin
+    IDLE_SEISMO,   // seismograph: every key is a tremor on the scrolling paper
+    IDLE_SODA,     // soda: keys send bubbles up the glass to pop at the surface
+    IDLE_STORM,    // thunderstorm: typing rains and charges the cloud until lightning strikes
+    IDLE_SCRATCH,  // scratch card: a coin scratches the foil off the logo, key by key
+    IDLE_GARDEN,   // garden: every key grows the plant; it flowers, drops its petals, regrows
+    IDLE_SNOW,     // snow shake: snow settles on the logo, keys shake it loose
     IDLE_SCREENS
 };
 

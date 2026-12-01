@@ -85,15 +85,24 @@ then. Typing **ran** swaps it to the **ID card** (`randolf_idcard.h`, QR to GitH
 
 | # | Screen | | # | Screen |
 |---|---|---|---|---|
-| 1 | Chiikawa (logo, living face) | | 10 | Chiikawa's day |
-| 2 | Echo ランドルフ | | 11 | Sakura fall |
-| 3 | Train sign (急行, 11:26 = Sakura's birthday) | | 12 | Lava lamp |
-| 4 | Synthwave | | 13 | Oscilloscope |
-| 5 | Neon sign | | 14 | Pachinko (大当り / 残念) |
-| 6 | Katakana rain | | 15 | Six stars |
-| 7 | Hanko (glitches apart, re-stamps) | | 16 | Mission passed / WASTED |
-| 8 | Typing-reactive | | 17 | Sunset drive (**disabled**) |
-| 9 | Cassette | | 18 | Neon skyline |
+| 1 | Chiikawa (logo, living face) | | 16 | Mission passed / WASTED |
+| 2 | Echo ランドルフ | | 17 | Sunset drive |
+| 3 | Train sign (急行, 11:26 = Sakura's birthday) | | 18 | Neon skyline |
+| 4 | Synthwave | | 19 | Ripple pond |
+| 5 | Neon sign | | 20 | Fireworks |
+| 6 | Katakana rain | | 21 | Sand timer |
+| 7 | Hanko (glitches apart, re-stamps) | | 22 | Warp |
+| 8 | Typing-reactive | | 23 | Punch tape |
+| 9 | Cassette | | 24 | Seismograph |
+| 10 | Chiikawa's day | | 25 | Soda |
+| 11 | Sakura fall | | 26 | Thunderstorm |
+| 12 | Lava lamp | | 27 | Scratch card |
+| 13 | Oscilloscope | | 28 | Garden |
+| 14 | Pachinko (大当り / 残念) | | 29 | Snow shake |
+| 15 | Six stars | |  | |
+
+Screens 19-29 (added 2026-12-01) all react to typing: each key and your typing speed drive
+them, and they hold still when you stop. Their first mockups are in `mockups/reactive/`.
 
 - **Rotation:** the next screen every half hour of uptime (`IDLE_SCREEN_MS`), or right away
   when you type the word **kai** (on its own; taps only, so the A/K home-row mods don't

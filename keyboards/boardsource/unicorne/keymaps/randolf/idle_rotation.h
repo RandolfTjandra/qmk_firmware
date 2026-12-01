@@ -22,6 +22,17 @@ static const bool idle_screen_on[IDLE_SCREENS] = {
     [IDLE_MISSION] = true,
     [IDLE_DRIVE] = true,
     [IDLE_SKYLINE] = true,
+    [IDLE_POND] = true,
+    [IDLE_FIREWORKS] = true,
+    [IDLE_SAND] = true,
+    [IDLE_WARP] = true,
+    [IDLE_TAPE] = true,
+    [IDLE_SEISMO] = true,
+    [IDLE_SODA] = true,
+    [IDLE_STORM] = true,
+    [IDLE_SCRATCH] = true,
+    [IDLE_GARDEN] = true,
+    [IDLE_SNOW] = true,
 };
 
 // Play order; after boot the keyboard starts on the first one that's switched on.
@@ -44,5 +55,16 @@ static const uint8_t idle_order[] = {
     IDLE_MISSION,
     IDLE_DRIVE,
     IDLE_SKYLINE,
+    IDLE_POND,
+    IDLE_FIREWORKS,
+    IDLE_SAND,
+    IDLE_WARP,
+    IDLE_TAPE,
+    IDLE_SEISMO,
+    IDLE_SODA,
+    IDLE_STORM,
+    IDLE_SCRATCH,
+    IDLE_GARDEN,
+    IDLE_SNOW,
 };
 _Static_assert(sizeof(idle_order) == IDLE_SCREENS, "idle_order must list every screen once");

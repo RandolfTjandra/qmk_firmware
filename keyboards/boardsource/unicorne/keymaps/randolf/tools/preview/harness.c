@@ -16,7 +16,7 @@ int main(int argc, char **argv) {
     unsigned seed     = 7;
     for (int t = 0; t < ms; t += 50) {
         int typing = t >= 500 && t < stop, wpm;
-        if (screen == IDLE_REACTIVE) // ramp up, hold, slow down
+        if (screen == IDLE_REACTIVE || screen >= IDLE_POND) // typing-reactive: ramp up, hold, slow down
             wpm = t < 500 ? 0 : t < 2500 ? (t - 500) * 120 / 2000 : t < stop - 1500 ? 120 : t < stop ? 50 : 0;
         else
             wpm = typing ? 70 : 0;
