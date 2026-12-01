@@ -181,6 +181,9 @@ renders just one screen.
 - Random odds: use the generator's high bits (`(rnd() >> 16) % n`); the low bits made
   pachinko wins far too rare.
 - Anything that animates must stop when `in->rest`, or the OLED never times out.
+- No floating-point maths per pixel: the RP2040 has no FPU, and the first ripple-pond
+  build lagged the right half's keys badly. Floats per particle are fine; per pixel, use
+  integers (see `ring_draw`).
 - Don't redraw Chiikawa (or other existing characters) from reference art; the face is
   the user's own drawing.
 

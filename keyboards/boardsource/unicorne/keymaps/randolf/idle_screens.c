@@ -1343,14 +1343,39 @@ typedef struct {
 } ring_t;
 static ring_t rings[14];
 
-static void ring_draw(int x, int y, float rad, int fade) {
-    float lo = (rad - 0.55f) * (rad - 0.55f), hi = (rad + 0.55f) * (rad + 0.55f);
-    int   r0 = y - (int)rad - 1, r1 = y + (int)rad + 1;
-    for (int r = r0 < 14 ? 14 : r0; r <= r1 && r < H; r++)
-        for (int c = x - (int)rad - 1 < 0 ? 0 : x - (int)rad - 1; c <= x + (int)rad + 1 && c < W; c++) {
-            float dx = c - x, dy = r - y, d = dx * dx + dy * dy;
-            if (d >= lo && d <= hi && bayer(c, r) >= fade) set(c, r);
-        }
+static int isqrt(int v) { // floor(sqrt(v)) for small v
+    int r = 0;
+    while ((r + 1) * (r + 1) <= v) r++;
+    return r;
+}
+
+// A ring of radius rad (to 1/20 px) and about 1.1 px thick, thinned by `fade` (bayer level,
+// 0 = solid), drawn from row `top` down. Whole-number maths only: the keyboard has no FPU,
+// and doing this per pixel in floats made the ripple screen lag.
+static void ring_draw(int x, int y, float rad, int fade, int top) {
+    static uint32_t ge[4][16]; // ge[r & 3][f] = columns where bayer(c, r) >= f
+    static bool     ready = false;
+    if (!ready) {
+        for (int r = 0; r < 4; r++)
+            for (int f = 0; f < 16; f++) ge[r][f] = ~dither_mask(r, f);
+        ready = true;
+    }
+    if (fade >= 16) return;
+    if (fade < 0) fade = 0;
+    int R = (int)(rad * 20 + 0.5f), lo = R > 11 ? (R - 11) * (R - 11) : 0, hi = (R + 11) * (R + 11); // x400
+    int n = (R + 11) / 20;
+    for (int dy = -n; dy <= n; dy++) {
+        int r = y + dy;
+        if (r < top || r >= H) continue;
+        int d2 = dy * dy * 400, out = isqrt((hi - d2) / 400), in2 = lo - d2, in = 0;
+        if (hi < d2) continue;
+        if (in2 > 0) in = isqrt((in2 + 399) / 400), in += in * in * 400 < in2; // smallest dx with dx*dx*400 >= in2
+        if (in > out) continue;
+        uint32_t m = 0;
+        if (in == 0) m = span(x - out, x + out);
+        else m = span(x - out, x - in) | span(x + in, x + out);
+        cv[r] |= m & ge[r & 3][fade];
+    }
 }
 
 static void screen_pond(const idle_in_t *in) {
@@ -1372,9 +1397,9 @@ static void screen_pond(const idle_in_t *in) {
         float rad  = 0.8f + g->age * 0.75f;
         int   fade = g->age * 16 / g->life; // thins out as it spreads (bayer 0..15)
         if (g->age < 3) set(g->x, g->y), set(g->x, g->y - 1);  // the splash
-        ring_draw(g->x, g->y, rad, fade);
-        if (rad > 5) ring_draw(g->x, g->y, rad - 4, fade + 3);  // a second, fainter ring inside
-        if (g->big && rad > 9) ring_draw(g->x, g->y, rad - 8, fade + 6);
+        ring_draw(g->x, g->y, rad, fade, 14);
+        if (rad > 5) ring_draw(g->x, g->y, rad - 4, fade + 3, 14);  // a second, fainter ring inside
+        if (g->big && rad > 9) ring_draw(g->x, g->y, rad - 8, fade + 6, 14);
     }
 }
 
@@ -1668,7 +1693,7 @@ static void screen_soda(const idle_in_t *in) {
         if (!b->live) continue;
         int x = (int)(b->x + fsin(b->ph) * 0.9f + 0.5f), y = (int)(b->y + 0.5f);
         if (b->rad == 0) set(x, y);
-        else ring_draw(x, y, b->rad, 0);
+        else ring_draw(x, y, b->rad, 0, 0);
     }
     for (int k = 0; k < 8; k++)
         if (pops[k][1]) { // a little spray above the surface
@@ -1804,7 +1829,7 @@ static void screen_scratch(const idle_in_t *in) {
         sc_xy(sc_pos, &x, &y);
         for (int r = y - 3; r <= y + 3; r++)
             if (r >= 0 && r < H) cv[r] &= ~span(x - 3, x + 3);
-        ring_draw(x, y, 2.6f, 0);
+        ring_draw(x, y, 2.6f, 0, 0);
         set(x, y);
     }
 }
