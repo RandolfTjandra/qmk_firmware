@@ -13,6 +13,7 @@
 #include "glitch.h"
 #include "mod_icons.h"
 #include "wpm_graph.h"
+#include "now_playing.h"
 #include "kai_boot.h"
 #include "idle_screens.h"
 #include "transactions.h"
@@ -61,10 +62,15 @@ static void render_master(void) {
     if (layer >= sizeof(layer_imgs) / sizeof(layer_imgs[0])) layer = 0;
     memcpy(src, layer_imgs[layer], sizeof(src));
 
-    wpm_graph_draw(src);
+    // Now playing (now_playing.c) takes the WPM graph's place while music plays, and sweeps
+    // a new track's title over the whole screen first.
+    uint8_t np = np_draw(src, now, last_input_activity_elapsed() >= GLITCH_IDLE_MS);
+    if (np == NP_OFF) wpm_graph_draw(src);
 
-    uint8_t mods = get_mods() | get_oneshot_mods();
-    mod_icons_draw(src, mods & MOD_MASK_CTRL, mods & MOD_MASK_ALT, mods & MOD_MASK_SHIFT, mods & MOD_MASK_GUI);
+    if (np != NP_DRAWING_CARD) {
+        uint8_t mods = get_mods() | get_oneshot_mods();
+        mod_icons_draw(src, mods & MOD_MASK_CTRL, mods & MOD_MASK_ALT, mods & MOD_MASK_SHIFT, mods & MOD_MASK_GUI);
+    }
 
     // Left screen is mounted the other way round: upright (r, c) = panel (127 - r, c).
     if (boot_frame(out, src, now, true)) {
