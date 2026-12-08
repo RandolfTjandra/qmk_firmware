@@ -17,6 +17,7 @@
 #include "kai_boot.h"
 #include "idle_screens.h"
 #include "transactions.h"
+#include "layer_anim.h"
 
 #ifndef GLITCH_IDLE_MS
 #    define GLITCH_IDLE_MS 30000 // stop glitching after this long without typing, so the screen can time out
@@ -70,6 +71,11 @@ static void render_master(void) {
     if (np != NP_DRAWING_CARD) {
         uint8_t mods = get_mods() | get_oneshot_mods();
         mod_icons_draw(src, mods & MOD_MASK_CTRL, mods & MOD_MASK_ALT, mods & MOD_MASK_SHIFT, mods & MOD_MASK_GUI);
+        // Idle on main: the number and title take turns animating (layer_anim.c), so they
+        // don't sit still long enough to burn in. Stops before the screen times out.
+        static bool lanim_ready = false;
+        if (!lanim_ready) lanim_init(layer_imgs), lanim_ready = true;
+        lanim_draw(src, layer, last_input_activity_elapsed(), now);
     }
 
     // Left screen is mounted the other way round: upright (r, c) = panel (127 - r, c).

@@ -53,6 +53,22 @@ The mod icons are drawn in `mod_icons.c` (10x10 bitmaps, drawn upright).
 Their position is `MOD_ICONS_TOP` / `MOD_ICONS_LEFT` in `mod_icons.h`; if you
 move the layer title with `TOP`, move the icons too.
 
+### Left screen: idle animations on main
+
+`layer_anim.c`: after 10 s without typing on main, the big "1" and "MAIN" take turns
+animating, a random pick each time: number, then title 5 s later, then number...
+(`LANIM_START_MS`, `LANIM_SLOT_MS`). Number: 3D tumble, odometer (rolls through 2-5 and
+back), jump + flip, tile wave, 3D printer, rotate 360. Title: wave, retype, departure
+board, letter flip. Nothing starts after 40 s idle (`LANIM_STOP_MS`), so the screen still
+times out (about 1 3/4 min after your last key). Any key stops it. Digits and letters are
+read from the layer images at boot, so regenerating the layers with `gen_layers.py` keeps
+working as long as the number stays in rows 38-65 and the title in rows 74-80.
+Integer math only (angles 1024 per turn, Q12 values).
+
+Preview from the real code: `tools/.venv/bin/python tools/preview/lanim_preview.py` writes
+`previews/lanim_<name>.gif` for each animation and `previews/lanim_timeline.gif` (idle 8-44 s
+with the real schedule). The first mockups are in `mockups/layer_one/`.
+
 ### Left screen: WPM graph
 
 `wpm_graph.c` draws a scrolling typing-speed graph above the layer number
