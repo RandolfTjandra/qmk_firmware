@@ -9,3 +9,6 @@
 
 // Message from the left half telling the right half which idle screen to show.
 #define SPLIT_TRANSACTION_IDS_USER RPC_ID_USER_IDLE_SCREEN
+
+// OLED brightness, 0-255 (QMK's default is 255). 75%, to slow burn-in on both screens.
+#define OLED_BRIGHTNESS 191

@@ -17,10 +17,21 @@
 #include "kai_boot.h"
 #include "idle_screens.h"
 #include "transactions.h"
+#include "burnin.h"
 
 #ifndef GLITCH_IDLE_MS
 #    define GLITCH_IDLE_MS 30000 // stop glitching after this long without typing, so the screen can time out
 #endif
+
+// Sends a frame to the screen, drifted by the burn-in orbit (burnin.c). The orbit moves the
+// whole picture a pixel every minute of typing, on both halves, whatever is showing.
+static void show(burnin_t *orbit, const uint8_t *frame, uint32_t now, bool active) {
+    static uint8_t out[GLITCH_BUF_SIZE];
+    burnin_update(orbit, now, active);
+    memcpy(out, frame, sizeof(out));
+    burnin_apply(orbit, out);
+    oled_write_raw((const char *)out, sizeof(out)); // only changed bytes get sent to the screen
+}
 
 // Plays the boot animation into buf for the first few seconds after the screen starts.
 // Returns false (and leaves buf alone) once it's over.
@@ -51,7 +62,9 @@ static void render_master(void) {
     static uint8_t src[GLITCH_BUF_SIZE], out[GLITCH_BUF_SIZE];
     static uint8_t  last_layer  = 0;
     static uint32_t last_sample = 0;
+    static burnin_t orbit;
     uint32_t        now         = timer_read32();
+    bool            active      = last_input_activity_elapsed() < GLITCH_IDLE_MS;
 
     if (now - last_sample >= WPM_SAMPLE_MS) {
         last_sample = now;
@@ -75,7 +88,7 @@ static void render_master(void) {
     // Left screen is mounted the other way round: upright (r, c) = panel (127 - r, c).
     if (boot_frame(out, src, now, true)) {
         last_layer = layer; // no layer-change glitch for whatever layer we booted into
-        oled_write_raw((const char *)out, sizeof(out));
+        show(&orbit, out, now, active);
         return;
     }
 
@@ -86,7 +99,7 @@ static void render_master(void) {
     // Each half runs its own copy of the glitch engine; here it only fires on layer changes.
     glitch_render(out, src, now, false);
     if (!glitch_active()) memcpy(out, src, sizeof(out));
-    oled_write_raw((const char *)out, sizeof(out)); // only changed bytes get sent to the screen
+    show(&orbit, out, now, active);
 }
 
 // Right screen: one of the idle screens (idle_screens.c), swapping (through a streak dissolve)
@@ -210,6 +223,7 @@ static void render_secondary(void) {
     static bool     on_card = false, ready = false, card_from_win = false;
     static uint8_t  shown_screen;
     static uint32_t next_swap, screen_start, last_key;
+    static burnin_t orbit;
     uint32_t        now = timer_read32();
 
     if (!ready) {
@@ -226,7 +240,7 @@ static void render_secondary(void) {
     idle_render(shown_screen, &in, frame);
 
     if (boot_frame(buf, frame, now, false)) { // upright (r, c) = panel (r, 31 - c)
-        oled_write_raw((const char *)buf, GLITCH_BUF_SIZE);
+        show(&orbit, buf, now, !in.rest);
         screen_start = now; // the idle screen starts once the boot animation is over
         return;
     }
@@ -279,7 +293,7 @@ static void render_secondary(void) {
     const uint8_t *src = on_card ? RIGHT_ALT : frame;
     glitch_render(buf, src, now, active);
     if (!glitch_active()) memcpy(buf, src, GLITCH_BUF_SIZE); // animated screens change every frame
-    oled_write_raw((const char *)buf, GLITCH_BUF_SIZE);     // only changed bytes get sent to the screen
+    show(&orbit, buf, now, active);
 }
 
 bool oled_task_user(void) {
