@@ -153,21 +153,17 @@ them, and they hold still when you stop. Their first mockups are in `mockups/rea
 - **Randomness:** rain, sakura, pachinko and mission are reseeded from the timer on each
   screen change, so they play out differently each time.
 
-### Burn-in protection (both screens)
+### Burn-in (both screens)
 
-`burnin.c` drifts the whole picture one pixel at a time around a 5x5 grid (±2 px each
-way), one step per minute of typing (`BURNIN_STEP_MS`, `BURNIN_RANGE`). It runs in
-`show()` in `oled_user.c`, the one place both halves write to the screen, so it covers
-every screen, the ID card, the boot animation and now playing. It starts centred and only
-advances while you're typing, because any change on screen keeps the OLED timeout from
-switching it off.
+Both screens run at 75% brightness (`OLED_BRIGHTNESS 191` in `config.h`) to slow wear.
+There's no pixel shifting: protection comes from the animations themselves moving, the
+right screen rotating through its screens, and the OLED timeout.
 
-**Audit:** `tools/.venv/bin/python tools/preview/burnin_audit.py [--png]` runs every screen
-(both halves) through about 16 minutes of simulated non-stop typing. For each screen it
-prints the most-lit pixel and how many pixels are lit more than 90% / 50% of the time,
-without and with the orbit. `--png` writes heat maps to `previews/burnin.png`. Run it after
-adding a screen. Thin lines and text spread out well; big solid shapes (left layer numbers,
-hanko seal, suns, sand pile) still wear evenly inside, with only their edges softened.
+**Audit:** `tools/.venv/bin/python tools/preview/burnin_audit.py` runs every screen (both
+halves) through 16 minutes of simulated non-stop typing. For each one it prints how many
+pixels are lit more than 90% / 50% of the time and which rows they're in (the parts that
+don't move). It also prints the right screen's total across the rotation. Run it after
+adding or changing a screen.
 
 ### Screen picker + build tool
 

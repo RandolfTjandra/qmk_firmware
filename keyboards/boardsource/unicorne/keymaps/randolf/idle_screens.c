@@ -1460,6 +1460,7 @@ static void screen_fireworks(const idle_in_t *in) {
 
 // ---------------------------------------------------------------- 20: sand timer (typing-reactive)
 #define SD_TOP 15 // sand falls from the spout here
+#define SD_GRAINS 8 // grains per key; more fills the timer (and drains it) sooner
 static uint32_t sand[H];
 static int      sd_drain = 0; // frames into draining (0 = filling)
 
@@ -1496,11 +1497,11 @@ static void screen_sand(const idle_in_t *in) {
             for (int r = 0; r < H; r++) empty &= !sand[r];
             if (++sd_drain > 30 && empty) sd_drain = 0;
         } else {
-            if (in->key) {
-                int n = 2 + (in->wpm > 60) + (in->wpm > 100);
-                for (int i = 0; i < n; i++) sand[SD_TOP + i] |= 1u << (15 + (rnd() >> 16 & 1));
+            if (in->key) { // SD_GRAINS per key, more when typing fast
+                int n = SD_GRAINS + (in->wpm > 60) * 2 + (in->wpm > 100) * 2;
+                for (int i = 0; i < n; i++) sand[SD_TOP + i / 2] |= 1u << (14 + i % 2 * 2 + (rnd() >> 16 & 1));
             }
-            sand_step(true);
+            for (int i = 0; i < 2; i++) sand_step(true); // falls two rows a frame, so a heavy pour keeps up
             if ((sand[SD_TOP + 6] & span(10, 21)) == span(10, 21)) sd_drain = 1; // full to the spout: open the floor
         }
     }
