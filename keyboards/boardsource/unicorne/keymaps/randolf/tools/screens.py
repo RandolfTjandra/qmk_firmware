@@ -25,7 +25,9 @@ TITLES = {'CHIIKAWA': 'Chiikawa', 'ECHO': 'Echo', 'TRAIN': 'Train sign', 'SYNTH'
           'DAY': "Chiikawa's day", 'SAKURA': 'Sakura fall', 'LAVA': 'Lava lamp', 'SCOPE': 'Oscilloscope',
           'PACHINKO': 'Pachinko', 'WANTED': 'Six stars', 'MISSION': 'Mission passed', 'DRIVE': 'Sunset drive', 'SKYLINE': 'Neon skyline',
           'POND': 'Ripple pond', 'FIREWORKS': 'Fireworks', 'SAND': 'Sand timer', 'WARP': 'Warp', 'TAPE': 'Punch tape',
-          'SEISMO': 'Seismograph', 'SODA': 'Soda', 'STORM': 'Thunderstorm', 'SCRATCH': 'Scratch card', 'GARDEN': 'Garden', 'SNOW': 'Snow shake'}
+          'SEISMO': 'Seismograph', 'SODA': 'Soda', 'STORM': 'Thunderstorm', 'SCRATCH': 'Scratch card', 'GARDEN': 'Garden', 'SNOW': 'Snow shake', 'BLOCKS': 'ランドルフ in 3D', 'TERRAIN': 'Terrain flyover',
+          'TORII': 'Torii tunnel', 'KAI': '開 in 3D', 'LANTERNS': 'Paper lanterns', 'CRANE': 'Origami crane', 'BALLBOX': 'Ball in a box',
+          'HEATMAP': 'Key heatmap', 'STATS': 'Session stats', 'FLOCK': 'Flock', 'LIFE': 'Life', 'VI': 'VI'}
 busy = threading.Lock()
 
 

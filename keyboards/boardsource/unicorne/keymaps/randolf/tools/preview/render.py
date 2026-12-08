@@ -19,7 +19,8 @@ RUNS = {'IDLE_CHIIKAWA': (20000, 4000), 'IDLE_REACTIVE': (11000, 8500), 'IDLE_PA
         # typing-reactive screens: speed up, hold, slow down, stop (see harness.c)
         **{n: (16000, 12500) for n in ('IDLE_POND', 'IDLE_FIREWORKS', 'IDLE_SAND', 'IDLE_WARP', 'IDLE_TAPE', 'IDLE_SEISMO',
                                      'IDLE_SODA', 'IDLE_STORM', 'IDLE_GARDEN', 'IDLE_SNOW')},
-        'IDLE_SCRATCH': (40000, 36500)}
+        'IDLE_SCRATCH': (40000, 36500),
+        **{n: (20000, 16000) for n in ('IDLE_HEATMAP', 'IDLE_STATS', 'IDLE_FLOCK', 'IDLE_LIFE')}, 'IDLE_VI': (13000, 13000)}
 
 
 def screens():

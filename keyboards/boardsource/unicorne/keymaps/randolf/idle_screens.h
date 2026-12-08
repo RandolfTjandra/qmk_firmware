@@ -27,7 +27,7 @@ enum {
     IDLE_SKYLINE,  // neon towers, a helicopter searchlight, ランドルフ on a news ticker
     IDLE_POND,     // ripple pond: every key drops a stone, fast typing makes bigger rings
     IDLE_FIREWORKS, // fireworks: every key launches a rocket that bursts into sparks
-    IDLE_SAND,     // sand timer: keys pour sand; full to the spout, the floor opens and drains
+    IDLE_SAND,     // sand timer: keys pour sand from a spout that sweeps side to side; full, the floor opens and drains
     IDLE_WARP,     // warp: stars stream past at your typing speed
     IDLE_TAPE,     // punch tape: every key punches a row spelling RANDOLF; chads fill a bin
     IDLE_SEISMO,   // seismograph: every key is a tremor on the scrolling paper
@@ -36,6 +36,18 @@ enum {
     IDLE_SCRATCH,  // scratch card: a coin scratches the foil off the logo, key by key
     IDLE_GARDEN,   // garden: every key grows the plant; it flowers, drops its petals, regrows
     IDLE_SNOW,     // snow shake: snow settles on the logo, keys shake it loose
+    IDLE_BLOCKS,   // ランドルフ as 3D blocks: tumble one by one, line up, hold
+    IDLE_TERRAIN,  // terrain flyover: wireframe hills rushing past under a small moon
+    IDLE_TORII,    // torii tunnel: flying through gates on a path that bends one way, then the other
+    IDLE_KAI,      // 開 in 3D: a solid kai turning back and forth
+    IDLE_LANTERNS, // paper lanterns swaying on their cords and slowly turning
+    IDLE_CRANE,    // origami crane: a wireframe paper crane flapping as it turns
+    IDLE_BALLBOX,  // ball in a box: a shaded ball bouncing in a slowly turning wireframe box
+    IDLE_HEATMAP,  // key heatmap: your keys shaded by how much you press them; total below
+    IDLE_STATS,    // session stats: keys, peak WPM and time typing, in digits that roll like an odometer
+    IDLE_FLOCK,    // flock: little birds swirling together; typing startles them
+    IDLE_LIFE,     // life: Game of Life; every key drops a glider in
+    IDLE_VI,       // VI: a pen traces a big VI round its corners up close, then pulls back to reveal it
     IDLE_SCREENS
 };
 
@@ -47,7 +59,14 @@ typedef struct {
     uint8_t  wpm;  // current typing speed
     bool     key;  // a key was pressed since the previous frame
     bool     rest; // idle long enough that the screen should hold still (so it can time out)
+    uint32_t now;  // a running ms clock (for the stats: time spent typing)
+    uint8_t  nkeys;       // keys pressed since the previous frame (for the heatmap and stats),
+    const uint8_t *keys;  // each an IDLE_KEY(); 0 if not known
 } idle_in_t;
+
+// A key's place on the keyboard as you look at it: half 0 = left, 1 = right; row 0..3 (3 = the
+// thumb keys); col 0..5 from the left on both halves (left thumbs are cols 3..5, right 0..2).
+#define IDLE_KEY(half, row, col) ((uint8_t)((half) << 7 | (row) << 3 | (col)))
 
 // Call once with the katakana logo (raw 512-byte buffer); its art is reused by most screens.
 void idle_init(const uint8_t *logo);

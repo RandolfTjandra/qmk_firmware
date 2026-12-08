@@ -124,29 +124,48 @@ past the name and the normal screens grow in from the horizon.
 
 ### Right screen: idle screens, ID card, glitch
 
-The right screen shows one of 18 **idle screens** (`idle_screens.c`), glitching now and
+The right screen shows one of 41 **idle screens** (`idle_screens.c`), glitching now and
 then. Typing **ran** swaps it to the **ID card** (`randolf_idcard.h`, QR to GitHub) and back.
 
 | # | Screen | | # | Screen |
 |---|---|---|---|---|
-| 1 | Chiikawa (logo, living face) | | 16 | Mission passed / WASTED |
-| 2 | Echo ランドルフ | | 17 | Sunset drive |
-| 3 | Train sign (急行, 11:26 = Sakura's birthday) | | 18 | Neon skyline |
-| 4 | Synthwave | | 19 | Ripple pond |
-| 5 | Neon sign | | 20 | Fireworks |
-| 6 | Katakana rain | | 21 | Sand timer |
-| 7 | Hanko (glitches apart, re-stamps) | | 22 | Warp |
-| 8 | Typing-reactive | | 23 | Punch tape |
-| 9 | Cassette | | 24 | Seismograph |
-| 10 | Chiikawa's day | | 25 | Soda |
-| 11 | Sakura fall | | 26 | Thunderstorm |
-| 12 | Lava lamp | | 27 | Scratch card |
-| 13 | Oscilloscope | | 28 | Garden |
-| 14 | Pachinko (大当り / 残念) | | 29 | Snow shake |
-| 15 | Six stars | |  | |
+| 1 | Chiikawa (logo, living face) | | 22 | Warp |
+| 2 | Echo ランドルフ | | 23 | Punch tape |
+| 3 | Train sign (急行, 11:26 = Sakura's birthday) | | 24 | Seismograph |
+| 4 | Synthwave | | 25 | Soda |
+| 5 | Neon sign | | 26 | Thunderstorm |
+| 6 | Katakana rain | | 27 | Scratch card |
+| 7 | Hanko (glitches apart, re-stamps) | | 28 | Garden |
+| 8 | Typing-reactive | | 29 | Snow shake |
+| 9 | Cassette | | 30 | ランドルフ in 3D |
+| 10 | Chiikawa's day | | 31 | Terrain flyover |
+| 11 | Sakura fall | | 32 | Torii tunnel |
+| 12 | Lava lamp | | 33 | 開 in 3D |
+| 13 | Oscilloscope | | 34 | Paper lanterns |
+| 14 | Pachinko (大当り / 残念) | | 35 | Origami crane |
+| 15 | Six stars | | 36 | Ball in a box |
+| 16 | Mission passed / WASTED | | 37 | Key heatmap |
+| 17 | Sunset drive | | 38 | Session stats |
+| 18 | Neon skyline | | 39 | Flock |
+| 19 | Ripple pond | | 40 | Life |
+| 20 | Fireworks | | 41 | VI |
+| 21 | Sand timer | |  |  |
 
 Screens 19-29 (added 2026-12-01) all react to typing: each key and your typing speed drive
 them, and they hold still when you stop. Their first mockups are in `mockups/reactive/`.
+Screens 30-31 (added 2026-12-08) are 3D: the logo's kana as solid blocks that tumble one
+by one and line up again (integer math + depth buffer), and a wireframe terrain flyover
+with hidden lines. Mockups, and four other 3D ideas, are in `mockups/screensavers/`.
+Screens 32-41 (added 2026-12-08): a torii tunnel on a path that bends one way then the
+other; a solid 開 turning; paper lanterns; an origami crane; a ball bouncing in a turning
+box; a **key heatmap** and **session stats** (odometer digits: keys pressed, peak WPM, time typing since
+power-up); a flock of birds that typing startles; Game of Life (each key drops a glider in;
+if it settles down, a glider drops in anyway); and a VI that a pen traces round its corners up close, cutting
+between strokes, before pulling back to reveal it (our own lettering). For the heatmap and
+stats the left half also sends the position of every key you press (counted on the right
+half whatever screen is up; they reset when the keyboard powers off). Those two hold mostly
+still, so they're the ones to switch off if you leave a screen up for days. Mockups are in
+`mockups/more_ideas/`.
 
 - **Rotation:** the next screen every half hour of uptime (`IDLE_SCREEN_MS`), or right away
   when you type the word **kai** (on its own; taps only, so the A/K home-row mods don't

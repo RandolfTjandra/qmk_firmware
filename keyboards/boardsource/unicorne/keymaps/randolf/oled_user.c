@@ -169,15 +169,26 @@ static void ex_double_tap(uint16_t keycode, keyrecord_t *record) {
     }
 }
 
+// Key positions pressed, waiting to go to the right half (for its heatmap and stats screens).
+static uint8_t key_q[16], key_qn = 0;
+
+static void key_queue(keypos_t k) {
+    if (k.row >= MATRIX_ROWS || k.col > 5 || key_qn >= sizeof(key_q)) return; // combos and the like have no key
+    bool right = k.row >= MATRIX_ROWS / 2; // right half: its matrix columns run from the outside in
+    key_q[key_qn++] = IDLE_KEY(right, k.row % (MATRIX_ROWS / 2), right ? 5 - k.col : k.col);
+}
+
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
     if (!is_keyboard_master()) return true;
     ex_double_tap(keycode, record);
-    if (record->event.pressed) word_track(keycode, record);
+    if (record->event.pressed) word_track(keycode, record), key_queue(record->event.key);
     return true;
 }
 
 // ---- syncing the screen number and "ran" count to the right half ----
 static uint8_t card_req = 0, card_seen = 0; // right half: the latest "ran" count, and the one acted on
+static uint8_t key_rx[32];                   // right half: key positions received, not yet passed on
+static volatile uint8_t key_rx_n = 0;
 
 static void idle_screen_rpc(uint8_t in_len, const void *in, uint8_t out_len, void *out) {
     static bool first = true;
@@ -185,6 +196,8 @@ static void idle_screen_rpc(uint8_t in_len, const void *in, uint8_t out_len, voi
     if (in_len < 2) return;
     idle_screen = msg[0] % IDLE_SCREENS;
     card_req    = msg[1];
+    for (uint8_t i = 0; in_len >= 3 && i < msg[2] && 3 + i < in_len; i++)
+        if (key_rx_n < sizeof(key_rx)) key_rx[key_rx_n++] = msg[3 + i];
     if (first) card_seen = card_req; // don't show the card for "ran"s typed before this half started
     first = false;
 }
@@ -201,9 +214,10 @@ void housekeeping_task_user(void) {
     static uint8_t  synced = 0xFF, synced_taps = 0;
     if (timer_elapsed32(idle_screen_since) >= IDLE_SCREEN_MS) next_idle_screen();
     // send when something changes, and every few seconds anyway (in case the right half restarted)
-    if (idle_screen != synced || card_taps != synced_taps || timer_elapsed32(last_sync) > 3000) {
-        uint8_t msg[2] = {idle_screen, card_taps};
-        if (transaction_rpc_send(RPC_ID_USER_IDLE_SCREEN, sizeof(msg), msg)) synced = idle_screen, synced_taps = card_taps;
+    if (idle_screen != synced || card_taps != synced_taps || key_qn || timer_elapsed32(last_sync) > 3000) {
+        uint8_t msg[3 + sizeof(key_q)] = {idle_screen, card_taps, key_qn}; // then the keys pressed since the last send
+        memcpy(msg + 3, key_q, key_qn);
+        if (transaction_rpc_send(RPC_ID_USER_IDLE_SCREEN, 3 + key_qn, msg)) synced = idle_screen, synced_taps = card_taps, key_qn = 0;
         last_sync = timer_read32();
     }
 }
@@ -227,7 +241,10 @@ static void render_secondary(void) {
     }
     uint32_t  idle = last_input_activity_elapsed();
     bool      key  = last_input_activity_time() != last_key;
-    idle_in_t in   = {.t = now - screen_start, .idle = idle, .wpm = get_current_wpm(), .key = key, .rest = idle >= GLITCH_IDLE_MS};
+    uint8_t   keys[sizeof(key_rx)], nkeys = key_rx_n; // take what the left half has sent (it adds as we read)
+    memcpy(keys, key_rx, nkeys);
+    key_rx_n = 0;
+    idle_in_t in = {.t = now - screen_start, .idle = idle, .wpm = get_current_wpm(), .key = key, .rest = idle >= GLITCH_IDLE_MS, .now = now, .nkeys = nkeys, .keys = keys};
     last_key       = last_input_activity_time();
     idle_render(shown_screen, &in, frame);
 
