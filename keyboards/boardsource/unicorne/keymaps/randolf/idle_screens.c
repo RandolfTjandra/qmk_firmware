@@ -709,7 +709,38 @@ static float fsin(float x) { // sine from a 256-step table; plenty for 32x128 pi
     return (q & 2 ? -v : v) / 127.0f;
 }
 static float fcos(float x) { return fsin(x + 1.5707963f); }
-static int iround(float v) { return v >= 0 ? (int)(v + 0.5f) : -(int)(0.5f - v); }
+
+// Whole-number sine: angles 1024 per turn, result Q12. Use this (not fsin) in new screens.
+static const int16_t sin12[257] = {
+    0, 25, 50, 75, 101, 126, 151, 176, 201, 226, 251, 276, 301, 326, 351, 376,
+    401, 426, 451, 476, 501, 526, 551, 576, 601, 626, 651, 675, 700, 725, 750, 774,
+    799, 824, 848, 873, 897, 922, 946, 971, 995, 1020, 1044, 1068, 1092, 1117, 1141, 1165,
+    1189, 1213, 1237, 1261, 1285, 1309, 1332, 1356, 1380, 1404, 1427, 1451, 1474, 1498, 1521, 1544,
+    1567, 1591, 1614, 1637, 1660, 1683, 1706, 1729, 1751, 1774, 1797, 1819, 1842, 1864, 1886, 1909,
+    1931, 1953, 1975, 1997, 2019, 2041, 2062, 2084, 2106, 2127, 2149, 2170, 2191, 2213, 2234, 2255,
+    2276, 2296, 2317, 2338, 2359, 2379, 2399, 2420, 2440, 2460, 2480, 2500, 2520, 2540, 2559, 2579,
+    2598, 2618, 2637, 2656, 2675, 2694, 2713, 2732, 2751, 2769, 2788, 2806, 2824, 2843, 2861, 2878,
+    2896, 2914, 2932, 2949, 2967, 2984, 3001, 3018, 3035, 3052, 3068, 3085, 3102, 3118, 3134, 3150,
+    3166, 3182, 3198, 3214, 3229, 3244, 3260, 3275, 3290, 3305, 3320, 3334, 3349, 3363, 3378, 3392,
+    3406, 3420, 3433, 3447, 3461, 3474, 3487, 3500, 3513, 3526, 3539, 3551, 3564, 3576, 3588, 3600,
+    3612, 3624, 3636, 3647, 3659, 3670, 3681, 3692, 3703, 3713, 3724, 3734, 3745, 3755, 3765, 3775,
+    3784, 3794, 3803, 3812, 3822, 3831, 3839, 3848, 3857, 3865, 3873, 3881, 3889, 3897, 3905, 3912,
+    3920, 3927, 3934, 3941, 3948, 3954, 3961, 3967, 3973, 3979, 3985, 3991, 3996, 4002, 4007, 4012,
+    4017, 4022, 4027, 4031, 4036, 4040, 4044, 4048, 4052, 4055, 4059, 4062, 4065, 4068, 4071, 4074,
+    4076, 4079, 4081, 4083, 4085, 4087, 4088, 4090, 4091, 4092, 4093, 4094, 4095, 4095, 4096, 4096,
+    4096
+};
+static int isin12(int a) {
+    a &= 1023;
+    int q = a >> 8, i = a & 255, v = (q & 1) ? sin12[256 - i] : sin12[i];
+    return (q & 2) ? -v : v;
+}
+static int icos12(int a) { return isin12(a + 256); }
+static int ease12(int t) {
+    int64_t x = t < 0 ? 0 : t > 4096 ? 4096 : t;
+    return (int)(x * x * (3 * 4096 - 2 * x) >> 24);
+}
+
 
 static void glyph16(const uint16_t *rows, int h, int top, int left, bool on) {
     for (int y = 0; y < h; y++) {
@@ -907,8 +938,8 @@ static void screen_lava(const idle_in_t *in) {
     memset(cv, 0, sizeof(cv));
     for (int r = 0; r < H; r++) {
         uint32_t name = (r >= 21 && r <= 106) ? logo[r + 12] : 0;
-        uint32_t halo = name | (r >= 22 ? logo[r + 11] : 0) | (r <= 105 && r >= 20 ? logo[r + 13] : 0);
-        if (r < 20 || r > 107) halo = 0;
+        uint32_t halo = 0; // only rows 20..107, so the logo is never read past its end (that crashed the right half)
+        if (r >= 20 && r <= 107) halo = name | (r >= 22 ? logo[r + 11] : 0) | (r <= 105 ? logo[r + 13] : 0);
         halo |= halo << 1 | halo >> 1;
         for (int c = 0; c < W; c++) {
             int v = 0;
@@ -1465,7 +1496,7 @@ static void screen_fireworks(const idle_in_t *in) {
 #define SD_GRAINS 8 // grains per key; more fills the timer (and drains it) sooner
 static uint32_t sand[H];
 static int      sd_drain = 0; // frames into draining (0 = filling)
-static float    sd_phase = 0, sd_goal = 0; // the spout sweeps side to side as you type: each key moves the goal on
+static int      sd_phase = 0, sd_goal = 0; // the spout sweeps side to side as you type: each key moves the goal on (angle, Q8)
 
 static void sand_step(bool floor) {
     for (int r = H - 1; r >= SD_TOP; r--) {
@@ -1493,9 +1524,10 @@ static void sand_step(bool floor) {
 static void screen_sand(const idle_in_t *in) {
     memset(cv, 0, sizeof(cv));
     kana7_row(2, 0, true);
-    if (in->key && !sd_drain) sd_goal += 0.2f;
-    sd_phase += (sd_goal - sd_phase) * 0.25f;                      // glides there, and stops when you do
-    int x = 16 + iround(11 * fsin(sd_phase) - 0.5f);                // spout centre: columns x - 4 .. x + 3
+    if (in->key && !sd_drain) sd_goal += 8344;                       // 0.2 rad
+    sd_phase += (sd_goal - sd_phase) / 4;                            // glides there, and stops when you do
+    if (sd_phase > (1 << 26)) sd_phase -= 1 << 26, sd_goal -= 1 << 26; // whole turns, so it never overflows
+    int x = 16 + (11 * isin12(sd_phase >> 8) >> 12);                 // spout centre: columns x - 4 .. x + 3
     if (!in->rest) {
         if (sd_drain) {
             for (int i = 0; i < 2; i++) sand_step(false);
@@ -2000,36 +2032,6 @@ void idle_init(const uint8_t *raw) { // upright (r, c) = panel (x = r, y = 31 - 
 // line up to spell the name and hold. Integer math (angles 1024 per turn, Q12 values, Q4
 // positions) and a depth buffer; faces shaded by dithering.
 
-static const int16_t sin12[257] = {
-    0, 25, 50, 75, 101, 126, 151, 176, 201, 226, 251, 276, 301, 326, 351, 376,
-    401, 426, 451, 476, 501, 526, 551, 576, 601, 626, 651, 675, 700, 725, 750, 774,
-    799, 824, 848, 873, 897, 922, 946, 971, 995, 1020, 1044, 1068, 1092, 1117, 1141, 1165,
-    1189, 1213, 1237, 1261, 1285, 1309, 1332, 1356, 1380, 1404, 1427, 1451, 1474, 1498, 1521, 1544,
-    1567, 1591, 1614, 1637, 1660, 1683, 1706, 1729, 1751, 1774, 1797, 1819, 1842, 1864, 1886, 1909,
-    1931, 1953, 1975, 1997, 2019, 2041, 2062, 2084, 2106, 2127, 2149, 2170, 2191, 2213, 2234, 2255,
-    2276, 2296, 2317, 2338, 2359, 2379, 2399, 2420, 2440, 2460, 2480, 2500, 2520, 2540, 2559, 2579,
-    2598, 2618, 2637, 2656, 2675, 2694, 2713, 2732, 2751, 2769, 2788, 2806, 2824, 2843, 2861, 2878,
-    2896, 2914, 2932, 2949, 2967, 2984, 3001, 3018, 3035, 3052, 3068, 3085, 3102, 3118, 3134, 3150,
-    3166, 3182, 3198, 3214, 3229, 3244, 3260, 3275, 3290, 3305, 3320, 3334, 3349, 3363, 3378, 3392,
-    3406, 3420, 3433, 3447, 3461, 3474, 3487, 3500, 3513, 3526, 3539, 3551, 3564, 3576, 3588, 3600,
-    3612, 3624, 3636, 3647, 3659, 3670, 3681, 3692, 3703, 3713, 3724, 3734, 3745, 3755, 3765, 3775,
-    3784, 3794, 3803, 3812, 3822, 3831, 3839, 3848, 3857, 3865, 3873, 3881, 3889, 3897, 3905, 3912,
-    3920, 3927, 3934, 3941, 3948, 3954, 3961, 3967, 3973, 3979, 3985, 3991, 3996, 4002, 4007, 4012,
-    4017, 4022, 4027, 4031, 4036, 4040, 4044, 4048, 4052, 4055, 4059, 4062, 4065, 4068, 4071, 4074,
-    4076, 4079, 4081, 4083, 4085, 4087, 4088, 4090, 4091, 4092, 4093, 4094, 4095, 4095, 4096, 4096,
-    4096
-};
-static int isin12(int a) {
-    a &= 1023;
-    int q = a >> 8, i = a & 255, v = (q & 1) ? sin12[256 - i] : sin12[i];
-    return (q & 2) ? -v : v;
-}
-static int icos12(int a) { return isin12(a + 256); }
-static int ease12(int t) {
-    int64_t x = t < 0 ? 0 : t > 4096 ? 4096 : t;
-    return (int)(x * x * (3 * 4096 - 2 * x) >> 24);
-}
-
 #define K3_STAGGER 8  // frames between one kana starting to tumble and the next
 #define K3_TUMBLE 55  // frames each kana tumbles
 #define K3_PERIOD 140 // the name then holds until the loop starts again
@@ -2098,36 +2100,39 @@ static void screen_kana3d(const idle_in_t *in) {
 // near to far, and each column only draws above what's already there, so hills hide what's
 // behind them; the far rows are dotted.
 
-static float tf_height(float x, float z) {
-    float s = fsin(z * 0.08f);
-    s       = s > 0 ? s * s * s : 0;
-    return 4 * fsin(x * 0.35f + z * 0.12f) + 3 * fsin(z * 0.27f - x * 0.2f) + 2 * fsin(x * 0.9f + z * 0.5f) + 6 * s * fcos(x * 0.25f);
+// Whole-number maths throughout (the float version was the heaviest screen by far). Depth is
+// in tenths, angles 1024 per turn (x8 bits of fraction), heights Q12, screen positions Q4.
+#define TF_ANG(cx, cz, x, z10) (int)(((uint32_t)((x) * (cx)) + (uint32_t)(z10) * (cz)) >> 8) // radians per unit, pre-scaled
+static int tf_height(int x, uint32_t z10) { // Q12
+    int s = isin12(TF_ANG(0, 334, 0, z10));                       // sin(z * 0.08): ridges come and go
+    s     = s > 0 ? (s * s >> 12) * s >> 12 : 0;
+    return 4 * isin12(TF_ANG(14602, 501, x, z10)) + 3 * isin12(TF_ANG(-8344, 1126, x, z10)) + 2 * isin12(TF_ANG(37548, 2086, x, z10)) +
+           (6 * s * icos12(TF_ANG(10431, 0, x, 0)) >> 12);
 }
 
 static void screen_terrain(const idle_in_t *in) {
-    int   f      = in->rest ? 0 : (int)((in->t / FRAME_MS) % 200000);
-    float travel = f * 0.5f;
-    uint8_t top[W];
+    uint32_t f = in->rest ? 0 : (in->t / FRAME_MS) % 200000, travel = f * 5; // tenths: half a unit a frame
+    uint8_t  top[W];
     memset(cv, 0, sizeof(cv));
     memset(top, H, sizeof(top));
     for (int i = 0; i < 26; i++) {
-        float   z = 2 + i * 1.6f - fmodp(travel, 1.6f), k = 60 / (z + 6);
-        float   pc[33], pr[33];
+        int     z10 = 20 + i * 16 - (int)(travel % 16), zz = z10 + 60; // rows 1.6 apart, nearest first
+        int     pc[33], pr[33];
         uint8_t seg[W];
         memset(seg, H, sizeof(seg));
         for (int j = 0; j < 33; j++) {
-            float x = -16 + j, y = tf_height(x, z + travel) * 0.8f - 8;
-            pc[j] = 16 + x * k * 0.9f, pr[j] = 34 + 540 / (z + 6) - y * k;
+            int x = -16 + j, y = tf_height(x, (uint32_t)z10 + travel) * 4 / 5 - 8 * 4096; // Q12
+            pc[j] = 16 * 16 + x * 540 * 16 / zz, pr[j] = 34 * 16 + 5400 * 16 / zz - (y * 9600 / zz >> 12);
         }
         for (int j = 0; j < 32; j++) {
-            float dc = pc[j + 1] - pc[j], dr = pr[j + 1] - pr[j];
-            int   m  = (int)(fabsf(dc) > fabsf(dr) ? fabsf(dc) : fabsf(dr));
+            int dc = pc[j + 1] - pc[j], dr = pr[j + 1] - pr[j];
+            int m  = (abs(dc) > abs(dr) ? abs(dc) : abs(dr)) >> 4;
             if (m < 1) m = 1;
             for (int s = 0; s <= m; s++) {
-                float fc = pc[j] + dc * s / m + 0.5f, fr = pr[j] + dr * s / m + 0.5f;
-                if (fc < 0 || fc >= W || fr < 0) continue;
-                int c = (int)fc, r = (int)fr;
-                if (r >= top[c] || (z >= 20 && (c + r) % 2)) continue; // hidden behind nearer hills / far ones dotted
+                int fc = pc[j] + dc * s / m + 8, fr = pr[j] + dr * s / m + 8;
+                if (fc < 0 || fr < 0 || (fc >> 4) >= W) continue;
+                int c = fc >> 4, r = fr >> 4;
+                if (r >= top[c] || (z10 >= 200 && (c + r) % 2)) continue; // hidden behind nearer hills / far ones dotted
                 set(c, r);
                 if (r < seg[c]) seg[c] = (uint8_t)r;
             }
@@ -2139,41 +2144,42 @@ static void screen_terrain(const idle_in_t *in) {
 }
 
 // ---------------------------------------------------------------- shared: little 3D helpers
-// Floats, but only a few hundred points a frame (the per-pixel work stays in integers).
+// WHOLE NUMBERS ONLY in these screens. The keyboard's chip has no FPU: float maths runs in
+// software, and the float versions of terrain and the lanterns crashed the right half. Points
+// are Q4 (1/16 px), angles 1024 per turn, sines and scales Q12 (isin12 / icos12 below).
 
 typedef struct {
-    float x, y, z;
-} v3_t;
-typedef struct {
-    float cx, sx, cy, sy, cz, sz;
-} r3_t;
+    int x, y, z; // Q4
+} p3_t;
 
-static r3_t r3(float ax, float ay, float az) { return (r3_t){fcos(ax), fsin(ax), fcos(ay), fsin(ay), fcos(az), fsin(az)}; }
-static v3_t r3_apply(const r3_t *m, v3_t p) { // around x, then y, then z
-    float y = p.y * m->cx - p.z * m->sx, z = p.y * m->sx + p.z * m->cx, x = p.x, t;
-    t = x * m->cy + z * m->sy, z = -x * m->sy + z * m->cy, x = t;
-    t = x * m->cz - y * m->sz, y = x * m->sz + y * m->cz, x = t;
-    return (v3_t){x, y, z};
+static k3_rot_t rot_make(int ax, int ay, int az) { return (k3_rot_t){icos12(ax), isin12(ax), icos12(ay), isin12(ay), icos12(az), isin12(az)}; }
+static p3_t     rot3(const k3_rot_t *m, p3_t p) { return k3_rotate(m, &p.x, &p.y, &p.z), p; } // around x, then y, then z
+static void     pjq(p3_t p, int cy16, int *c, int *r) {                                          // perspective, the camera 70 px back; Q4 out
+    int d = p.z + 70 * 16, k = (70 * 16 << 12) / (d > 16 ? d : 16);
+    *c = 16 * 16 + (p.x * k >> 12), *r = cy16 + (p.y * k >> 12);
 }
-static void pj(v3_t p, float cy, float *c, float *r) { // perspective, the camera 70 back
-    float k = 70 / (p.z + 70);
-    *c = 16 + p.x * k, *r = cy + p.y * k;
-}
-static int itrunc(float v) { return v >= 0 ? (int)v : -1; } // like a pixel index: anything left of 0 is off-screen
-static void dot(float c, float r) { set(itrunc(c), itrunc(r)); }
-static int clampq(float v) { return v > 8000 ? 8000 * 16 : v < -8000 ? -8000 * 16 : iround(v * 16); }
-
-static void fline(float c0, float r0, float c1, float r1, int dash) { // every `dash`-th pixel
-    int a = clampq(c0), b = clampq(r0), dc = clampq(c1) - a, dr = clampq(r1) - b;
-    int n = (abs(dc) > abs(dr) ? abs(dc) : abs(dr)) / 16;
+static int clamp_q4(int v) { return v > 8000 * 16 ? 8000 * 16 : v < -8000 * 16 ? -8000 * 16 : v; }
+static void iline(int c0, int r0, int c1, int r1, int dash) { // Q4 endpoints; every `dash`-th pixel
+    c0 = clamp_q4(c0), r0 = clamp_q4(r0);
+    int dc = clamp_q4(c1) - c0, dr = clamp_q4(r1) - r0, n = (abs(dc) > abs(dr) ? abs(dc) : abs(dr)) / 16;
     if (n < 1) n = 1;
     if (n > 400) n = 400;
-    for (int k = 0; k <= n; k += dash) set((a + dc * k / n + 8) >> 4, (b + dr * k / n + 8) >> 4);
+    for (int k = 0; k <= n; k += dash) set((c0 + dc * k / n + 8) >> 4, (r0 + dr * k / n + 8) >> 4);
 }
-static void line3(v3_t a, v3_t b, float cy, int dash) {
-    float c0, r0, c1, r1;
-    pj(a, cy, &c0, &r0), pj(b, cy, &c1, &r1);
-    fline(c0, r0, c1, r1, dash);
+static void line3(p3_t a, p3_t b, int cy16, int dash) {
+    int c0, r0, c1, r1;
+    pjq(a, cy16, &c0, &r0), pjq(b, cy16, &c1, &r1);
+    iline(c0, r0, c1, r1, dash);
+}
+static int isqrt32(uint32_t v) { // floor(sqrt(v))
+    uint32_t r = 0, b = 1u << 30;
+    while (b > v) b >>= 2;
+    while (b) {
+        if (v >= r + b) v -= r + b, r = (r >> 1) + b;
+        else r >>= 1;
+        b >>= 2;
+    }
+    return (int)r;
 }
 
 // 3x5 pixel font for the stats and heatmap numbers; bit 14 = top left, row by row
@@ -2192,46 +2198,46 @@ static void tiny_text(const char *s, int top, int left) {
 // ---------------------------------------------------------------- 32: torii tunnel
 // Flying forward through an endless line of torii gates. The path bends slowly one way,
 // straightens, then bends the other; the camera faces along it, so the gates ahead swing
-// off to the side of the bend.
+// off to the side of the bend. Distances Q4.
 
-#define TO_SP 7.0f      // distance between gates
-#define TO_LOOP 70.0f   // one bend each way, then it repeats
-#define TO_FRAMES 240   // frames per loop (12 s)
-#define TO_BEND 4.5f    // how hard the path bends
-#define TO_W (6.2831853f / TO_LOOP)
+#define TO_SP (7 * 16)     // distance between gates
+#define TO_LOOP (70 * 16)  // one bend each way, then it repeats
+#define TO_FRAMES 240      // frames per loop (12 s)
+#define TO_BEND (72)       // how hard the path bends: 4.5 px
+#define TO_HEAD (-1654)    // the path's slope at most: -4.5 * 2pi / 70, Q12
 
-static float to_path(float s) { return -TO_BEND * fsin(TO_W * s); } // the path's sideways position
-static float to_o, to_k;                                             // the gate being drawn: offset, scale
-static int   to_dash;
-static void  to_seg(float x0, float y0, float x1, float y1) { fline(16 + (x0 + to_o) * to_k, 60 + y0 * to_k, 16 + (x1 + to_o) * to_k, 60 + y1 * to_k, to_dash); }
+static int to_path(int s) { return -TO_BEND * isin12(s * 64 / 70) >> 12; } // sideways position at distance s (64/70 = 1024 per loop)
+static int to_o, to_d, to_dash;                                              // the gate being drawn: offset, distance
+static void to_seg(int x0, int y0, int x1, int y1) {
+    iline(256 + (x0 + to_o) * 544 / to_d, 960 + y0 * 544 / to_d, 256 + (x1 + to_o) * 544 / to_d, 960 + y1 * 544 / to_d, to_dash);
+}
 
 static void screen_torii(const idle_in_t *in) {
-    int   f   = in->rest ? 0 : (int)((in->t / FRAME_MS) % TO_FRAMES);
-    float cam = f * TO_LOOP / TO_FRAMES, p0 = to_path(cam), head = -TO_BEND * TO_W * fcos(TO_W * cam);
-#define TO_OFF(d) (to_path(cam + (d)) - p0 - head * (d)) // the path d ahead, relative to where we look
+    int f = in->rest ? 0 : (int)((in->t / FRAME_MS) % TO_FRAMES);
+    int cam = f * TO_LOOP / TO_FRAMES, p0 = to_path(cam), head = TO_HEAD * icos12(cam * 64 / 70) >> 12;
+#define TO_OFF(d) (to_path(cam + (d)) - p0 - (head * (d) >> 12)) // the path d ahead, relative to where we look
     memset(cv, 0, sizeof(cv));
     for (int i = 8; i < 180; i += 6) { // the path's edges, dotted, bending with it
-        float d = i / 4.0f, o = TO_OFF(d), k = 34 / d;
-        dot(16 + (-3.6f + o) * k, 60 + 9 * k), dot(16 + (3.6f + o) * k, 60 + 9 * k);
+        int d = i * 4, o = TO_OFF(d);
+        set((256 + (-58 + o) * 544 / d) >> 4, (960 + 144 * 544 / d) >> 4), set((256 + (58 + o) * 544 / d) >> 4, (960 + 144 * 544 / d) >> 4);
     }
-    int first = (int)(cam / TO_SP);
-    if (first * TO_SP < cam) first++;
+    int first = (cam + TO_SP - 1) / TO_SP;
     for (int g = first + 6; g >= first - 1; g--) { // far to near
-        float d = g * TO_SP - cam + 1.5f;
-        if (d < 1.2f) continue;
-        to_o = TO_OFF(d), to_k = 34 / d, to_dash = d > 30 ? 2 : 1;
+        int d = g * TO_SP - cam + 24;
+        if (d < 19) continue;
+        to_o = TO_OFF(d), to_d = d, to_dash = d > 30 * 16 ? 2 : 1;
         for (int side = -1; side <= 1; side += 2) { // posts, two pixels thick up close
-            to_seg(side * 3.2f, 9, side * 2.9f, -7);
-            if (d < 12) {
-                float e = side * 0.15f * d / 4;
-                to_seg(side * 3.2f + e, 9, side * 2.9f + e, -7);
+            to_seg(side * 51, 144, side * 46, -112);
+            if (d < 12 * 16) {
+                int e = side * d * 3 / 80;
+                to_seg(side * 51 + e, 144, side * 46 + e, -112);
             }
         }
-        to_seg(-4.6f, -7.6f, 4.6f, -7.6f); // kasagi (top beam), with kicked-up ends
-        to_seg(-4.6f, -7.6f, -5.1f, -8.4f), to_seg(4.6f, -7.6f, 5.1f, -8.4f);
-        to_seg(-4.3f, -7.0f, 4.3f, -7.0f);
-        to_seg(-3.8f, -5.2f, 3.8f, -5.2f); // nuki (lower beam)
-        to_seg(0, -7.0f, 0, -5.2f);
+        to_seg(-74, -122, 74, -122); // kasagi (top beam), with kicked-up ends
+        to_seg(-74, -122, -82, -134), to_seg(74, -122, 82, -134);
+        to_seg(-69, -112, 69, -112);
+        to_seg(-61, -83, 61, -83); // nuki (lower beam)
+        to_seg(0, -112, 0, -83);
     }
 #undef TO_OFF
 }
@@ -2280,45 +2286,44 @@ static void screen_kai3d(const idle_in_t *in) {
 // Three lanterns at different depths, each swinging on its cord and slowly turning: ribs
 // around, seams top to bottom (the back ones hidden), caps top and bottom.
 
-static const float ln_rib[7]  = {0.3049f, 0.7726f, 0.9483f, 1, 0.9483f, 0.7726f, 0.3049f}; // rib radius, top to bottom
-static const float ln_seam[9] = {0.3049f, 0.6999f, 0.8793f, 0.9712f, 1, 0.9712f, 0.8793f, 0.6999f, 0.3049f};
+static const int16_t ln_rib[7]  = {1249, 3165, 3884, 4096, 3884, 3165, 1249}; // rib radius, top to bottom, Q12
+static const int16_t ln_seam[9] = {1249, 2867, 3602, 3978, 4096, 3978, 3602, 2867, 1249};
 
 static void screen_lanterns(const idle_in_t *in) {
-    static const float L[3][4] = {{-7, 6, 30, 1.0f}, {8, 0, 10, 1.3f}, {-2, 60, -4, 1.6f}}; // x, cord top, depth, size
-    int                f = in->rest ? 0 : (int)((in->t / FRAME_MS) % 100);
-    float              t = f * 6.2831853f / 100;
+    static const int16_t L[3][4] = {{-7, 6, 30, 16}, {8, 0, 10, 21}, {-2, 60, -4, 26}}; // x, cord top, depth (px), size (Q4)
+    int                  f = in->rest ? 0 : (int)((in->t / FRAME_MS) % 100), t = f * 1024 / 100;
     memset(cv, 0, sizeof(cv));
     for (int i = 0; i < 3; i++) {
-        float x0 = L[i][0], top = L[i][1], z0 = L[i][2], size = L[i][3];
-        float swing = 0.18f * fsin(t + i * 2), spin = t + i, cord = 18 * size;
-        float hx = x0 + fsin(swing) * cord, hy = top + fcos(swing) * cord; // a pendulum hanging from (x0, top)
-        float R = 5 * size, Hh = 7 * size, mid = hy + Hh - 64;
-        line3((v3_t){x0, top - 64, z0}, (v3_t){hx, hy - 64, z0}, 64, z0 < 20 ? 1 : 2);
+        int x0 = L[i][0] * 16, top = L[i][1] * 16, z0 = L[i][2] * 16, size = L[i][3];
+        int swing = 29 * isin12(t + i * 326) >> 12, spin = t + i * 163, cord = 18 * size; // 0.18 rad; 2 rad; 1 rad
+        int hx = x0 + (isin12(swing) * cord >> 12), hy = top + (icos12(swing) * cord >> 12); // a pendulum hanging from (x0, top)
+        int R = 5 * size, Hh = 7 * size, mid = hy + Hh - 64 * 16;
+        line3((p3_t){x0, top - 64 * 16, z0}, (p3_t){hx, hy - 64 * 16, z0}, 64 * 16, z0 < 20 * 16 ? 1 : 2);
         for (int ring = 0; ring < 7; ring++) { // ribs of the paper
-            float rr = R * ln_rib[ring], yy = mid + (ring - 3) / 3.0f * Hh;
-            v3_t  prev = {hx + rr, yy, z0};
+            int  rr = R * ln_rib[ring] >> 12, yy = mid + (ring - 3) * Hh / 3;
+            p3_t prev = {hx + rr, yy, z0};
             for (int m = 1; m <= 24; m++) {
-                float a = m * 6.2831853f / 24;
-                v3_t  p = {hx + rr * fcos(a), yy, z0 + rr * fsin(a)};
-                line3(prev, p, 64, fsin(a - 0.13f) < 0.2f ? 1 : 3); // front solid, back sparse
+                int  a = m * 1024 / 24;
+                p3_t p = {hx + (rr * icos12(a) >> 12), yy, z0 + (rr * isin12(a) >> 12)};
+                line3(prev, p, 64 * 16, isin12(a - 21) < 819 ? 1 : 3); // front solid, back sparse
                 prev = p;
             }
         }
         for (int m = 0; m < 6; m++) { // seams, turning as it spins; the back ones hidden
-            float a = spin + m * 6.2831853f / 6, ca = fcos(a), sa = fsin(a);
-            if (sa > 0.15f) continue;
-            v3_t prev = {0};
+            int a = spin + m * 1024 / 6, ca = icos12(a), sa = isin12(a);
+            if (sa > 614) continue;
+            p3_t prev = {0, 0, 0};
             for (int s = 0; s < 9; s++) {
-                float rr = R * ln_seam[s];
-                v3_t  p  = {hx + rr * ca, mid + (s / 4.0f - 1) * Hh, z0 + rr * sa};
-                if (s) line3(prev, p, 64, 2);
+                int  rr = R * ln_seam[s] >> 12;
+                p3_t p  = {hx + (rr * ca >> 12), mid + (s - 4) * Hh / 4, z0 + (rr * sa >> 12)};
+                if (s) line3(prev, p, 64 * 16, 2);
                 prev = p;
             }
         }
         for (int cap = -1; cap <= 1; cap += 2) {
-            float c, r;
-            pj((v3_t){hx, mid + cap * Hh, z0}, 64, &c, &r);
-            fline(c - 2 * size, r, c + 2 * size, r, 1);
+            int c, r;
+            pjq((p3_t){hx, mid + cap * Hh, z0}, 64 * 16, &c, &r);
+            iline(c - 2 * size, r, c + 2 * size, r, 1);
         }
     }
 }
@@ -2327,70 +2332,67 @@ static void screen_lanterns(const idle_in_t *in) {
 // A wireframe paper crane, flapping as it turns and bobs.
 
 enum { CR_FRONT, CR_BACK, CR_TOP, CR_BELLY, CR_NECK, CR_HEAD, CR_TAIL, CR_LW, CR_RW, CR_LR, CR_RR, CR_N };
-static const int8_t cr_v[CR_N][3]    = {{0, 0, 4}, {0, 0, -4}, {0, 2, 0}, {0, -5, 0}, {0, 9, 8}, {0, 8, 10}, {0, 9, -9}, {-13, 2, -1}, {13, 2, -1}, {-1, 1, 0}, {1, 1, 0}}; // belly, head, wing roots x2 (halves kept exact below)
-static const uint8_t cr_e[15][2] = {{CR_FRONT, CR_TOP}, {CR_TOP, CR_BACK}, {CR_BACK, CR_BELLY}, {CR_BELLY, CR_FRONT}, {CR_FRONT, CR_NECK}, {CR_TOP, CR_NECK}, {CR_NECK, CR_HEAD}, {CR_BACK, CR_TAIL},
+static const int8_t  cr_v[CR_N][3] = {{0, 0, 8}, {0, 0, -8}, {0, 4, 0}, {0, -5, 0}, {0, 18, 16}, {0, 16, 21}, {0, 18, -18}, {-26, 4, -2}, {26, 4, -2}, {-2, 3, 0}, {2, 3, 0}}; // half-pixels
+static const uint8_t cr_e[15][2]   = {{CR_FRONT, CR_TOP}, {CR_TOP, CR_BACK}, {CR_BACK, CR_BELLY}, {CR_BELLY, CR_FRONT}, {CR_FRONT, CR_NECK}, {CR_TOP, CR_NECK}, {CR_NECK, CR_HEAD}, {CR_BACK, CR_TAIL},
                                     {CR_TOP, CR_TAIL}, {CR_LR, CR_LW}, {CR_FRONT, CR_LW}, {CR_BACK, CR_LW}, {CR_RR, CR_RW}, {CR_FRONT, CR_RW}, {CR_BACK, CR_RW}};
 
 static void screen_crane(const idle_in_t *in) {
-    int   f = in->rest ? 0 : (int)((in->t / FRAME_MS) % 200);
-    float t = f * 6.2831853f / 100, flap = fsin(2 * t), bob = 4 * fsin(2 * t + 1);
-    r3_t  m = r3(0.35f + 0.15f * fsin(t), t * 0.5f, 0);
-    v3_t  P[CR_N];
+    int      f = in->rest ? 0 : (int)((in->t / FRAME_MS) % 200), t = f * 1024 / 100; // two flaps a turn; one turn per 200 frames
+    int      flap = isin12(2 * t), bob = 64 * isin12(2 * t + 163) >> 12;              // bob: 4 px
+    k3_rot_t m    = rot_make(57 + (24 * isin12(t) >> 12), t / 2, 0);                 // 0.35 + 0.15 sin t rad; half a turn per loop
+    p3_t     P[CR_N];
     for (int i = 0; i < CR_N; i++) {
-        float x = cr_v[i][0], y = cr_v[i][1], z = cr_v[i][2];
-        if (i == CR_BELLY) y = -2.5f;
-        if (i == CR_HEAD) z = 10.5f;
-        if (i == CR_LR || i == CR_RR) y = 1.5f;
-        if (i == CR_LW || i == CR_RW) y = 2 + 8 * flap;
-        P[i] = r3_apply(&m, (v3_t){x * 1.15f, -y * 1.15f, z * 1.15f});
+        int y = cr_v[i][1] * 4096; // Q12 half-pixels
+        if (i == CR_LW || i == CR_RW) y = 4 * 4096 + 16 * flap; // wings: 2 + 8 sin
+        // x 1.15, in Q4 from half-pixels: * 16 * 1.15 / 2 = 9.2
+        P[i] = rot3(&m, (p3_t){cr_v[i][0] * 92 / 10, -(y * 92 / 10 >> 12), cr_v[i][2] * 92 / 10});
     }
     memset(cv, 0, sizeof(cv));
     for (int e = 0; e < 15; e++) {
-        v3_t a = P[cr_e[e][0]], b = P[cr_e[e][1]];
-        line3(a, b, 64 + bob, (a.z + b.z) / 2 < 2 ? 1 : 2);
+        p3_t a = P[cr_e[e][0]], b = P[cr_e[e][1]];
+        line3(a, b, 64 * 16 + bob, a.z + b.z < 64 ? 1 : 2);
     }
 }
 
 // ---------------------------------------------------------------- 36: ball in a box
 // A shaded ball bouncing around a tall wireframe box that slowly turns; it squashes as it
-// hits the floor, and its shadow follows it there.
+// hits the floor, and its shadow follows it there. The ball moves in Q8 px.
 
 #define BB_X 10
 #define BB_Y 44
 #define BB_Z 10
-static float bb[6] = {-4, -30, 3, 0.55f, 0, -0.4f}; // x y z, vx vy vz
+static int bb[6] = {-4 * 256, -30 * 256, 3 * 256, 141, 0, -102}; // x y z, vx vy vz (0.55, 0, -0.4)
 
 static void screen_ballbox(const idle_in_t *in) {
-    int   f   = in->rest ? 0 : (int)(in->t / FRAME_MS);
-    float yaw = 0.5f + f * 0.01309f; // a quarter turn every 6 s
-    r3_t  m   = r3(0.25f, yaw, 0);
-    bool  hit = false;
+    int      f   = in->rest ? 0 : (int)(in->t / FRAME_MS);
+    k3_rot_t m   = rot_make(41, 81 + (int)((uint32_t)f * 2133 / 1000 % 1024), 0); // tilted 0.25 rad; a quarter turn every 6 s
+    bool     hit = false;
     if (!in->rest) {
-        bb[4] += 0.18f, bb[0] += bb[3], bb[1] += bb[4], bb[2] += bb[5];
-        if (bb[1] > BB_Y - 4) bb[1] = BB_Y - 4, bb[4] = -5.0f, hit = true; // the same height every bounce
-        if (bb[0] > BB_X - 4 || bb[0] < -(BB_X - 4)) bb[3] = -bb[3], bb[0] = bb[0] > 0 ? BB_X - 4 : -(BB_X - 4);
-        if (bb[2] > BB_Z - 4 || bb[2] < -(BB_Z - 4)) bb[5] = -bb[5], bb[2] = bb[2] > 0 ? BB_Z - 4 : -(BB_Z - 4);
+        bb[4] += 46, bb[0] += bb[3], bb[1] += bb[4], bb[2] += bb[5]; // gravity 0.18
+        if (bb[1] > (BB_Y - 4) * 256) bb[1] = (BB_Y - 4) * 256, bb[4] = -5 * 256, hit = true; // the same height every bounce
+        if (abs(bb[0]) > (BB_X - 4) * 256) bb[3] = -bb[3], bb[0] = bb[0] > 0 ? (BB_X - 4) * 256 : -(BB_X - 4) * 256;
+        if (abs(bb[2]) > (BB_Z - 4) * 256) bb[5] = -bb[5], bb[2] = bb[2] > 0 ? (BB_Z - 4) * 256 : -(BB_Z - 4) * 256;
     }
     memset(cv, 0, sizeof(cv));
     for (int i = 0; i < 8; i++)
         for (int j = i + 1; j < 8; j++) {
             int d = i ^ j;
             if (d != 1 && d != 2 && d != 4) continue; // corners one step apart: an edge
-            v3_t a = r3_apply(&m, (v3_t){i & 4 ? BB_X : -BB_X, i & 2 ? BB_Y : -BB_Y, i & 1 ? BB_Z : -BB_Z});
-            v3_t b = r3_apply(&m, (v3_t){j & 4 ? BB_X : -BB_X, j & 2 ? BB_Y : -BB_Y, j & 1 ? BB_Z : -BB_Z});
-            line3(a, b, 64, (a.z + b.z) / 2 < 0 ? 1 : 3);
+            p3_t a = rot3(&m, (p3_t){(i & 4 ? BB_X : -BB_X) * 16, (i & 2 ? BB_Y : -BB_Y) * 16, (i & 1 ? BB_Z : -BB_Z) * 16});
+            p3_t b = rot3(&m, (p3_t){(j & 4 ? BB_X : -BB_X) * 16, (j & 2 ? BB_Y : -BB_Y) * 16, (j & 1 ? BB_Z : -BB_Z) * 16});
+            line3(a, b, 64 * 16, a.z + b.z < 0 ? 1 : 3);
         }
-    float sc, sr, c, r;
-    pj(r3_apply(&m, (v3_t){bb[0], BB_Y, bb[2]}), 64, &sc, &sr);
-    for (int dc = -2; dc <= 2; dc += 2) dot(sc + dc, sr);
-    pj(r3_apply(&m, (v3_t){bb[0], bb[1], bb[2]}), 64, &c, &r);
-    int cc = itrunc(c), rr = itrunc(r);
+    int sc, sr, c, r;
+    pjq(rot3(&m, (p3_t){bb[0] >> 4, BB_Y * 16, bb[2] >> 4}), 64 * 16, &sc, &sr);
+    for (int dc = -2; dc <= 2; dc += 2) set((sc >> 4) + dc, sr >> 4);
+    pjq(rot3(&m, (p3_t){bb[0] >> 4, bb[1] >> 4, bb[2] >> 4}), 64 * 16, &c, &r);
+    int cc = c >> 4, rr = r >> 4;
     for (int dr = -5; dr <= 5; dr++)
         for (int dc = -5; dc <= 5; dc++) { // in 1/64ths: lit from the upper left, flattened on a bounce
             int ry = hit ? dr * 64 * 10 / 24 : dr * 16, rx = hit ? dc * 64 * 6 / 40 : dc * 16;
             if (rx * rx + ry * ry > 64 * 64) continue;
-            int lx = rx + 26, ly = ry + 26, L = 4096 - (lx * lx + ly * ly); // 1 - (x+.4)^2 - (y+.4)^2, Q12
-            int level = L > 3072 ? 16 : L > 2048 ? 10 : L > 1147 ? 6 : L > 410 ? 3 : 1;
+            int lx = rx + 26, ly = ry + 26, Lq = 4096 - (lx * lx + ly * ly); // 1 - (x+.4)^2 - (y+.4)^2, Q12
+            int level = Lq > 3072 ? 16 : Lq > 2048 ? 10 : Lq > 1147 ? 6 : Lq > 410 ? 3 : 1;
             if (bayer(cc + dc, rr + dr) < level) set(cc + dc, rr + dr);
         }
 }
@@ -2492,7 +2494,7 @@ static void screen_stats(const idle_in_t *in) {
     memset(cv, 0, sizeof(cv));
     for (int s = 0, y = 10; s < 3; s++, y += 38) {
         tiny_text(labels[s], y, 1);
-        fline(0, y + 7, 31, y + 7, 2);
+        iline(0, (y + 7) * 16, 31 * 16, (y + 7) * 16, 2);
         int len = (int)strlen(val[s]), top = y + 12;
         for (int i = 0; i < 6; i++) {
             char ch = i < len ? val[s][i] : 0;
@@ -2519,48 +2521,47 @@ static void screen_stats(const idle_in_t *in) {
 // startles the ones near a random spot; they scatter and then drift back together.
 
 #define FL_N 14
-static float fl[FL_N][4]; // x y vx vy
-static bool  fl_ready = false;
+static int  fl[FL_N][4]; // x y vx vy, Q8 px
+static bool fl_ready = false;
+
+static int rnd_q8(int lo, int span) { return lo * 256 + (int)(rnd() % (uint32_t)(span * 256)); } // lo .. lo + span, Q8
 
 static void screen_flock(const idle_in_t *in) {
     if (!fl_ready) {
-        for (int i = 0; i < FL_N; i++) fl[i][0] = 4 + frnd() * 24, fl[i][1] = 20 + frnd() * 88, fl[i][2] = frnd() * 2 - 1, fl[i][3] = frnd() * 2 - 1;
+        for (int i = 0; i < FL_N; i++) fl[i][0] = rnd_q8(4, 24), fl[i][1] = rnd_q8(20, 88), fl[i][2] = rnd_q8(-1, 2), fl[i][3] = rnd_q8(-1, 2);
         fl_ready = true;
     }
     if (!in->rest) {
-        bool  startle = in->key && frnd() < 0.5f;
-        float sx = 4 + frnd() * 24, sy = 20 + frnd() * 88;
+        bool startle = in->key && (rnd() & 1);
+        int  sx = rnd_q8(4, 24), sy = rnd_q8(20, 88);
         for (int i = 0; i < FL_N; i++) {
-            float *b = fl[i], mx = 0, my = 0, mvx = 0, mvy = 0, sepx = 0, sepy = 0;
+            int *b = fl[i], mx = 0, my = 0, mvx = 0, mvy = 0, sepx = 0, sepy = 0;
             for (int j = 0; j < FL_N; j++) {
                 mx += fl[j][0], my += fl[j][1], mvx += fl[j][2], mvy += fl[j][3];
-                if (j != i && fabsf(fl[j][0] - b[0]) + fabsf(fl[j][1] - b[1]) < 4) sepx += b[0] - fl[j][0], sepy += b[1] - fl[j][1];
+                if (j != i && abs(fl[j][0] - b[0]) + abs(fl[j][1] - b[1]) < 4 * 256) sepx += b[0] - fl[j][0], sepy += b[1] - fl[j][1];
             }
-            b[2] += (mx / FL_N - b[0]) * 0.004f + (mvx / FL_N - b[2]) * 0.05f + sepx * 0.06f;
-            b[3] += (my / FL_N - b[1]) * 0.002f + (mvy / FL_N - b[3]) * 0.05f + sepy * 0.06f;
-            if (startle && fabsf(b[0] - sx) + fabsf(b[1] - sy) < 30) b[2] += (b[0] - sx) * 0.15f, b[3] += (b[1] - sy) * 0.1f;
-            if (b[0] < 3) b[2] += 0.3f;
-            if (b[0] > 28) b[2] -= 0.3f;
-            if (b[1] < 10) b[3] += 0.3f;
-            if (b[1] > 118) b[3] -= 0.3f;
-            float sp2 = b[2] * b[2] + b[3] * b[3], lim = startle ? 2.2f : 1.2f;
-            if (sp2 > lim * lim) { // slow down to the limit (a couple of Newton steps for the square root)
-                float sp = sp2 > 1 ? sp2 : 1;
-                sp = (sp + sp2 / sp) / 2, sp = (sp + sp2 / sp) / 2, sp = (sp + sp2 / sp) / 2;
-                b[2] *= lim / sp, b[3] *= lim / sp;
-            }
+            // stay together (0.004 / 0.002), match speed (0.05), keep apart (0.06): in 1/1024ths
+            b[2] += ((mx / FL_N - b[0]) * 4 + (mvx / FL_N - b[2]) * 51 + sepx * 61) / 1024;
+            b[3] += ((my / FL_N - b[1]) * 2 + (mvy / FL_N - b[3]) * 51 + sepy * 61) / 1024;
+            if (startle && abs(b[0] - sx) + abs(b[1] - sy) < 30 * 256) b[2] += (b[0] - sx) * 154 / 1024, b[3] += (b[1] - sy) * 102 / 1024;
+            if (b[0] < 3 * 256) b[2] += 77;
+            if (b[0] > 28 * 256) b[2] -= 77;
+            if (b[1] < 10 * 256) b[3] += 77;
+            if (b[1] > 118 * 256) b[3] -= 77;
+            int lim = startle ? 563 : 307, sp = isqrt32((uint32_t)(b[2] * b[2] + b[3] * b[3])); // 2.2 / 1.2 px a frame
+            if (sp > lim) b[2] = b[2] * lim / sp, b[3] = b[3] * lim / sp;
             b[0] += b[2], b[1] += b[3];
         }
     }
     int f = (int)(in->t / FRAME_MS);
     memset(cv, 0, sizeof(cv));
     for (int i = 0; i < FL_N; i++) {
-        float x = fl[i][0], y = fl[i][1], vx = fl[i][2], vy = fl[i][3], sp = fabsf(vx) > fabsf(vy) ? fabsf(vx) : fabsf(vy);
-        if (sp < 0.01f) sp = 1;
-        float ux = vx / sp * 0.8f, uy = vy / sp * 0.8f, wing = 1 + (in->rest ? 0 : (f / 3 + (int)x) % 2); // wings flap
-        set(iround(x), iround(y));
-        set(iround(x - ux * 1.5f - uy * wing), iround(y - uy * 1.5f + ux * wing));
-        set(iround(x - ux * 1.5f + uy * wing), iround(y - uy * 1.5f - ux * wing));
+        int x = fl[i][0], y = fl[i][1], vx = fl[i][2], vy = fl[i][3], sp = abs(vx) > abs(vy) ? abs(vx) : abs(vy);
+        if (sp < 3) sp = 256;
+        int ux = vx * 205 / sp, uy = vy * 205 / sp, wing = 1 + (in->rest ? 0 : (f / 3 + (x >> 8)) % 2); // wings flap; 0.8 px
+        set((x + 128) >> 8, (y + 128) >> 8);
+        set((x - ux * 3 / 2 - uy * wing + 128) >> 8, (y - uy * 3 / 2 + ux * wing + 128) >> 8);
+        set((x - ux * 3 / 2 + uy * wing + 128) >> 8, (y - uy * 3 / 2 - ux * wing + 128) >> 8);
     }
 }
 
@@ -2630,73 +2631,74 @@ static const uint8_t vi_edge[VI_NE][2] = {{6, 0}, {0, 1}, {1, 2}, {2, 3}, {3, 4}
 static const uint8_t vi_shot[4][2]     = {{0, 1}, {3, 4}, {7, 8}, {5, 6}}; // edge into the corner, edge out of it
 #define VI_SHOT 22    // frames per close-up
 #define VI_SHOTS 4
-#define VI_IN 12.0f   // pixels traced before the corner (at full view)
-#define VI_AFTER 6.0f // and after it
-#define VI_ZOOM 4.5f  // how close the close-ups are
+#define VI_IN (12 * 16) // traced before the corner (Q4, at full view)
+#define VI_AFTER (6 * 16) // and after it
+#define VI_ZOOM 1152   // how close the close-ups are: 4.5x, Q8
 #define VI_OUT 34     // frames pulling back
 #define VI_FILL 16    // frames the gradient fades in
 #define VI_HOLD 120   // frames it holds (the sheen crosses twice)
 #define VI_CLEAR 12   // frames it takes to clear
 #define VI_LOOP (VI_SHOTS * VI_SHOT + VI_OUT + VI_FILL + VI_HOLD + VI_CLEAR)
 static uint32_t vi_mask[H]; // inside the letters, at full view
-static float    vi_len[VI_NE];
+static int      vi_len[VI_NE]; // Q4
 static bool     vi_ready = false;
 
-static bool vi_inside(float x, float y) { // even-odd test against both outlines
+static bool vi_inside(int c, int r) { // even-odd test against both outlines, at the pixel's centre (in half-pixels)
+    int  X = 2 * c - 31, Y = 2 * r - 127;
     bool in = false;
     for (int e = 0; e < VI_NE; e++) {
         const int8_t *p = vi_pt[vi_edge[e][0]], *q = vi_pt[vi_edge[e][1]];
-        if ((p[1] > y) != (q[1] > y) && x < p[0] + (float)(q[0] - p[0]) * (y - p[1]) / (q[1] - p[1])) in = !in;
+        if ((2 * p[1] > Y) == (2 * q[1] > Y)) continue;
+        int d = q[1] - p[1], lhs = (X - 2 * p[0]) * d, rhs = (q[0] - p[0]) * (Y - 2 * p[1]); // X < crossing, without dividing
+        if (d > 0 ? lhs < rhs : lhs > rhs) in = !in;
     }
     return in;
 }
-static void vi_at(int e, float t, float *x, float *y) { // a point t (0..1) along edge e
+static void vi_at(int e, int t, int *x, int *y) { // a point t (Q12, 0..4096) along edge e; Q4
     const int8_t *p = vi_pt[vi_edge[e][0]], *q = vi_pt[vi_edge[e][1]];
-    *x = p[0] + (q[0] - p[0]) * t, *y = p[1] + (q[1] - p[1]) * t;
+    *x = p[0] * 16 + ((q[0] - p[0]) * 16 * t >> 12), *y = p[1] * 16 + ((q[1] - p[1]) * 16 * t >> 12);
 }
 
 static void screen_vi(const idle_in_t *in) {
     if (!vi_ready) {
         for (int r = 0; r < H; r++)
             for (int c = 0; c < W; c++)
-                if (vi_inside(c - 16 + 0.5f, r - 64 + 0.5f)) vi_mask[r] |= 1u << c;
-        for (int e = 0; e < VI_NE; e++) { // edge lengths (a few Newton steps for the square root)
-            float dx = vi_pt[vi_edge[e][1]][0] - vi_pt[vi_edge[e][0]][0], dy = vi_pt[vi_edge[e][1]][1] - vi_pt[vi_edge[e][0]][1];
-            float d2 = dx * dx + dy * dy, l = d2 > 1 ? d2 / 2 : 1;
-            for (int k = 0; k < 12; k++) l = (l + d2 / l) / 2;
-            vi_len[e] = l;
+                if (vi_inside(c, r)) vi_mask[r] |= 1u << c;
+        for (int e = 0; e < VI_NE; e++) {
+            int dx = (vi_pt[vi_edge[e][1]][0] - vi_pt[vi_edge[e][0]][0]) * 16, dy = (vi_pt[vi_edge[e][1]][1] - vi_pt[vi_edge[e][0]][1]) * 16;
+            vi_len[e] = isqrt32((uint32_t)(dx * dx + dy * dy));
         }
         vi_ready = true;
     }
-    int   f = in->rest ? VI_SHOTS * VI_SHOT + VI_OUT + VI_FILL : (int)((in->t / FRAME_MS) % VI_LOOP); // resting: the finished logo
-    int   out0 = VI_SHOTS * VI_SHOT, fill0 = out0 + VI_OUT, clear0 = fill0 + VI_FILL + VI_HOLD;
-    float lo[VI_NE] = {0}, hi[VI_NE] = {0}, zoom = 1, cx = 0, cy = 0, px = 0, py = 0;
+    int f = in->rest ? VI_SHOTS * VI_SHOT + VI_OUT + VI_FILL : (int)((in->t / FRAME_MS) % VI_LOOP); // resting: the finished logo
+    int out0 = VI_SHOTS * VI_SHOT, fill0 = out0 + VI_OUT, clear0 = fill0 + VI_FILL + VI_HOLD;
+    int lo[VI_NE] = {0}, hi[VI_NE] = {0}, zoom = 256, cx = 0, cy = 0, px = 0, py = 0; // zoom Q8; positions Q4; lo/hi Q12
     for (int k = 0; k < VI_SHOTS && k * VI_SHOT <= f; k++) { // the pieces traced so far
-        int   a = vi_shot[k][0], b = vi_shot[k][1];
-        float l1 = vi_len[a] < VI_IN ? vi_len[a] : VI_IN, l2 = vi_len[b] < VI_AFTER ? vi_len[b] : VI_AFTER;
-        float d = (f - k * VI_SHOT) * (l1 + l2) / (VI_SHOT - 4); // how far the pen has gone
+        int a = vi_shot[k][0], b = vi_shot[k][1];
+        int l1 = vi_len[a] < VI_IN ? vi_len[a] : VI_IN, l2 = vi_len[b] < VI_AFTER ? vi_len[b] : VI_AFTER;
+        int d = (f - k * VI_SHOT) * (l1 + l2) / (VI_SHOT - 4); // how far the pen has gone
         if (d > l1 + l2) d = l1 + l2;
-        lo[a] = 1 - l1 / vi_len[a], hi[a] = d < l1 ? lo[a] + d / vi_len[a] : 1;
-        if (d > l1) hi[b] = (d - l1) / vi_len[b];
+        lo[a] = 4096 - l1 * 4096 / vi_len[a], hi[a] = d < l1 ? lo[a] + d * 4096 / vi_len[a] : 4096;
+        if (d > l1) hi[b] = (d - l1) * 4096 / vi_len[b];
         if (d < l1) vi_at(a, hi[a], &px, &py);
         else vi_at(b, hi[b], &px, &py);
-        float sx, sy, ex, ey; // the camera eases from where the pen starts to the corner and the edge after it
-        vi_at(a, lo[a], &sx, &sy), vi_at(b, l2 / vi_len[b], &ex, &ey);
+        int sx, sy, ex, ey; // the camera eases from where the pen starts to the corner and the edge after it
+        vi_at(a, lo[a], &sx, &sy), vi_at(b, l2 * 4096 / vi_len[b], &ex, &ey);
         const int8_t *c = vi_pt[vi_edge[b][0]];
-        int           t = ease((f - k * VI_SHOT) * 256 / (VI_SHOT - 2) > 256 ? 256 : (f - k * VI_SHOT) * 256 / (VI_SHOT - 2));
-        cx = sx + ((c[0] + ex) / 2 - sx) * t / 256, cy = sy + ((c[1] + ey) / 2 - sy) * t / 256;
+        int           u = (f - k * VI_SHOT) * 256 / (VI_SHOT - 2), t = ease(u > 256 ? 256 : u);
+        cx = sx + ((c[0] * 16 + ex) / 2 - sx) * t / 256, cy = sy + ((c[1] * 16 + ey) / 2 - sy) * t / 256;
     }
     if (f < out0) zoom = VI_ZOOM; // close-up
     else {
         if (f < fill0) { // pulling back from where the last close-up ended
             int s = ease((f - out0) * 256 / VI_OUT);
-            zoom = VI_ZOOM + (1 - VI_ZOOM) * s / 256, cx = cx * (256 - s) / 256, cy = cy * (256 - s) / 256;
+            zoom = VI_ZOOM + (256 - VI_ZOOM) * s / 256, cx = cx * (256 - s) / 256, cy = cy * (256 - s) / 256;
         } else
             cx = cy = 0; // fully pulled back
         for (int e = 0; e < VI_NE; e++) { // every piece grows out to its whole edge
-            float p = (f - out0 - e * 2) / 12.0f;
-            p = p < 0 ? 0 : p > 1 ? 1 : p;
-            lo[e] -= lo[e] * p, hi[e] += (1 - hi[e]) * p;
+            int p = (f - out0 - e * 2) * 4096 / 12;
+            p = p < 0 ? 0 : p > 4096 ? 4096 : p;
+            lo[e] -= lo[e] * p >> 12, hi[e] += (4096 - hi[e]) * p >> 12;
         }
     }
     memset(cv, 0, sizeof(cv));
@@ -2715,15 +2717,16 @@ static void screen_vi(const idle_in_t *in) {
     int dash = f >= clear0 ? 1 + (f - clear0) / 3 : 1; // the outline breaks up as it clears
     for (int e = 0; e < VI_NE; e++) {
         if (hi[e] <= lo[e]) continue;
-        float x0, y0, x1, y1;
+        int x0, y0, x1, y1;
         vi_at(e, lo[e], &x0, &y0), vi_at(e, hi[e], &x1, &y1);
-        float c0 = 16 + (x0 - cx) * zoom, r0 = 64 + (y0 - cy) * zoom, c1 = 16 + (x1 - cx) * zoom, r1 = 64 + (y1 - cy) * zoom;
-        fline(c0, r0, c1, r1, dash);
-        if (zoom > 2) fline(c0 + 1, r0, c1 + 1, r1, dash), fline(c0, r0 + 1, c1, r1 + 1, dash); // a heavier line up close
+        int c0 = 256 + (x0 - cx) * zoom / 256, r0 = 1024 + (y0 - cy) * zoom / 256, c1 = 256 + (x1 - cx) * zoom / 256, r1 = 1024 + (y1 - cy) * zoom / 256;
+        iline(c0, r0, c1, r1, dash);
+        if (zoom > 512) iline(c0 + 16, r0, c1 + 16, r1, dash), iline(c0, r0 + 16, c1, r1 + 16, dash); // a heavier line up close
     }
     if (f < out0 && f % VI_SHOT < VI_SHOT - 4) { // the pen
-        int c = iround(16 + (px - cx) * zoom), r = iround(64 + (py - cy) * zoom);
-        set(c - 1, r - 1), set(c, r - 1), set(c - 1, r), set(c, r), set(c + 1, r + 1), set(c - 1, r + 1), set(c + 1, r - 1), set(c + 1, r), set(c, r + 1);
+        int c = (256 + (px - cx) * zoom / 256 + 8) >> 4, r = (1024 + (py - cy) * zoom / 256 + 8) >> 4;
+        for (int dr = -1; dr <= 1; dr++)
+            for (int dc = -1; dc <= 1; dc++) set(c + dc, r + dr);
     }
 }
 

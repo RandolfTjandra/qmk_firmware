@@ -20,7 +20,7 @@
 #include "layer_anim.h"
 
 #ifndef GLITCH_IDLE_MS
-#    define GLITCH_IDLE_MS 30000 // stop glitching after this long without typing, so the screen can time out
+#    define GLITCH_IDLE_MS 60000 // screens animate this long after your last key, then hold still so they can time out
 #endif
 
 // Plays the boot animation into buf for the first few seconds after the screen starts.
@@ -42,6 +42,10 @@ static const char *const layer_imgs[] = {layer0_img, layer1_img, layer2_img, lay
 
 #ifndef WPM_SAMPLE_MS
 #    define WPM_SAMPLE_MS 1000 // graph scrolls one column per sample (23 columns = ~23 s of history)
+#endif
+
+#ifndef WPM_GRAPH_HIDE_MS
+#    define WPM_GRAPH_HIDE_MS 30000 // the graph disappears after this long without typing (its baseline and guide don't move, so they'd burn in)
 #endif
 
 #ifndef LAYER_GLITCH_MS
@@ -66,7 +70,7 @@ static void render_master(void) {
     // Now playing (now_playing.c) takes the WPM graph's place while music plays, and sweeps
     // a new track's title over the whole screen first.
     uint8_t np = np_draw(src, now, last_input_activity_elapsed() >= GLITCH_IDLE_MS);
-    if (np == NP_OFF) wpm_graph_draw(src);
+    if (np == NP_OFF && last_input_activity_elapsed() < WPM_GRAPH_HIDE_MS) wpm_graph_draw(src); // back with your next key
 
     if (np != NP_DRAWING_CARD) {
         uint8_t mods = get_mods() | get_oneshot_mods();

@@ -1,7 +1,7 @@
 // Runs layer_anim.c (the main layer's idle animations) on a desktop and writes left-screen
 // frames (512-byte raw buffers, 50 ms apart) to stdout.
 //   lanim_preview anim <n> <frames>   one animation, start to finish
-//   lanim_preview timeline            idle 8 s to 44 s on main: the real schedule
+//   lanim_preview timeline            idle 3 s to 64 s on main: the real schedule
 // Built and used by tools/preview/lanim_preview.py.
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,7 +23,7 @@ int main(int argc, char **argv) {
         return 0;
     }
     lanim_draw(buf, 0, 0, 12345); // a key was just pressed: seeds this idle period's picks
-    for (uint32_t idle = 8000; idle < 44000; idle += 50) {
+    for (uint32_t idle = 3000; idle < 64000; idle += 50) {
         memcpy(buf, layer0_img, 512);
         lanim_draw(buf, 0, idle, 12345 + idle);
         fwrite(buf, 1, 512, stdout);

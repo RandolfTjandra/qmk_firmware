@@ -39,7 +39,7 @@ int main(int argc, char **argv) {
             pos   = next_key(kseed >> 16);
         }
         uint32_t  idle = (uint32_t)t - last_key;
-        idle_in_t in   = {.t = (uint32_t)t, .idle = idle, .wpm = (uint8_t)wpm, .key = key, .rest = idle >= 30000,
+        idle_in_t in   = {.t = (uint32_t)t, .idle = idle, .wpm = (uint8_t)wpm, .key = key, .rest = idle >= 60000,
                           .now = (uint32_t)t + 1, .nkeys = (uint8_t)key, .keys = &pos};
         idle_render((uint8_t)screen, &in, raw);
         if (screen == IDLE_PACHINKO && idle_wants_card(IDLE_PACHINKO)) idle_resume(IDLE_PACHINKO); // no ID card here

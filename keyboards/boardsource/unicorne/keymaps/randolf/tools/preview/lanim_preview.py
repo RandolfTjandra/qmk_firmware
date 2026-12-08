@@ -1,8 +1,8 @@
 """Preview the main layer's idle animations (layer_anim.c) from the real firmware code.
     tools/.venv/bin/python tools/preview/lanim_preview.py        (from the keymap folder)
 Writes previews/lanim_<name>.gif for each animation, and previews/lanim_timeline.gif: idle
-from 8 s to 44 s on main, with the real schedule (nothing until 10 s, then number / title
-alternating every 5 s, nothing after 40 s so the screen can time out).
+from 3 s to 64 s on main, with the real schedule (nothing until 5 s, then number / title
+alternating every 5 s, nothing after 60 s so the screen can time out).
 """
 import subprocess
 from pathlib import Path
@@ -43,7 +43,7 @@ def main():
         ims = [to_image(fs[0])] * 12 + [to_image(f) for f in fs] + [to_image(fs[-1])] * 12
         ims[0].save(OUT / f'lanim_{name}.gif', save_all=True, append_images=ims[1:], duration=50, loop=0)
     fs = frames('timeline')
-    ims = [to_image(f, f'idle {8 + i * 0.05:4.1f} s') for i, f in enumerate(fs)]
+    ims = [to_image(f, f'idle {3 + i * 0.05:4.1f} s') for i, f in enumerate(fs)]
     ims[0].save(OUT / 'lanim_timeline.gif', save_all=True, append_images=ims[1:], duration=50, loop=0)
     print('wrote previews/lanim_*.gif')
 

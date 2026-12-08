@@ -55,18 +55,18 @@ move the layer title with `TOP`, move the icons too.
 
 ### Left screen: idle animations on main
 
-`layer_anim.c`: after 10 s without typing on main, the big "1" and "MAIN" take turns
+`layer_anim.c`: after 5 s without typing on main, the big "1" and "MAIN" take turns
 animating, a random pick each time: number, then title 5 s later, then number...
 (`LANIM_START_MS`, `LANIM_SLOT_MS`). Number: 3D tumble, odometer (rolls through 2-5 and
 back), jump + flip, tile wave, 3D printer, rotate 360. Title: wave, retype, departure
-board, letter flip. Nothing starts after 40 s idle (`LANIM_STOP_MS`), so the screen still
-times out (about 1 3/4 min after your last key). Any key stops it. Digits and letters are
+board, letter flip. Nothing runs past 60 s idle (`LANIM_STOP_MS`), so the screen still
+times out (about 90 s after your last key). Any key stops it. Digits and letters are
 read from the layer images at boot, so regenerating the layers with `gen_layers.py` keeps
 working as long as the number stays in rows 38-65 and the title in rows 74-80.
 Integer math only (angles 1024 per turn, Q12 values).
 
 Preview from the real code: `tools/.venv/bin/python tools/preview/lanim_preview.py` writes
-`previews/lanim_<name>.gif` for each animation and `previews/lanim_timeline.gif` (idle 8-44 s
+`previews/lanim_<name>.gif` for each animation and `previews/lanim_timeline.gif` (idle 3-64 s
 with the real schedule). The first mockups are in `mockups/layer_one/`.
 
 ### Left screen: WPM graph
@@ -78,6 +78,9 @@ right. Settings:
 - `WPM_GRAPH_TOP` / `_H` / `_LEFT` / `_W` / `_MAX` in `wpm_graph.h`: position,
   size (columns 8-30, lined up with the title and icons) and the WPM at the
   top of the graph (120).
+- `WPM_GRAPH_HIDE_MS` in `oled_user.c`: the graph disappears after 30 s without typing
+  (its baseline and 60 WPM guide never move, so they'd burn in) and comes back with your
+  next key.
 
 The left screen also glitches briefly when you change layers
 (`LAYER_GLITCH_MS` in `oled_user.c`, a milder glitch than the right side).
@@ -101,7 +104,7 @@ between, each under `TAPPING_TERM` (200 ms); holding EX still works as the layer
   header). Strips are kept in RAM (2 x 3 KB) and only the left half (USB side) gets them.
 - Without the helper, nothing changes: the graph stays. If the helper's 3-second heartbeat
   stops for 10 s (`NP_TIMEOUT_MS`), the keyboard goes back to the graph by itself.
-- After 30 s without typing the ticker holds still so the OLED can time out, and a track
+- After 60 s without typing the ticker holds still so the OLED can time out, and a track
   that starts while you're away sweeps in at your next keypress.
 - Speeds: `NP_CARD_PX_PER_S` (40) and `NP_TICKER_PX_PER_S` (20) in `now_playing.h`.
 - Test + preview on the Mac (runs the real `now_playing.c` through 15 checks and writes
@@ -167,6 +170,12 @@ half whatever screen is up; they reset when the keyboard powers off). Those two 
 still, so they're the ones to switch off if you leave a screen up for days. Mockups are in
 `mockups/more_ideas/`.
 
+**New screens must use whole-number math.** The RP2040 has no FPU, so float maths runs in
+software. The first float versions of terrain and the lanterns crashed the right half, so
+every new screen is integer-only: positions in 1/16 px (Q4), angles 1024 per turn with
+`isin12`/`icos12` (Q12), `iline` for lines, `isqrt32` for square roots. Check with
+`arm-none-eabi-objdump -d` that a screen calls no `__aeabi_f*` routines.
+
 - **Rotation:** the next screen every half hour of uptime (`IDLE_SCREEN_MS`), or right away
   when you type the word **kai** (on its own; taps only, so the A/K home-row mods don't
   count). The left half owns the screen number and sends it to the right half
@@ -182,9 +191,10 @@ still, so they're the ones to switch off if you leave a screen up for days. Mock
   0.7 s transition (`SWAP_TRANSITION_MS`). Pachinko also shows it after a 大当り: the board
   freezes behind it and a fresh round starts when it leaves (`idle_wants_card` /
   `idle_resume`).
-- **Idle:** Chiikawa gets drowsy 6 s after your last key and falls asleep. After 30 s
+- **Idle:** Chiikawa gets drowsy 6 s after your last key and falls asleep. After 60 s
   (`GLITCH_IDLE_MS`) every screen holds still on a calm frame so the OLED can time out
-  (QMK keeps the display on whenever its contents change).
+  (QMK keeps the display on whenever its contents change; `OLED_TIMEOUT` in `config.h` turns
+  it off 30 s after the last change, so about 90 s after your last key).
 - **Randomness:** rain, sakura, pachinko and mission are reseeded from the timer on each
   screen change, so they play out differently each time.
 

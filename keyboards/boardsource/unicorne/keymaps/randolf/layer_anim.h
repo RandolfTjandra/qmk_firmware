@@ -9,13 +9,13 @@
 // Pure C (no QMK headers) so tools/preview can run it on a desktop.
 
 #ifndef LANIM_START_MS
-#    define LANIM_START_MS 10000 // idle this long on main before the first animation
+#    define LANIM_START_MS 5000 // idle this long on main before the first animation
 #endif
 #ifndef LANIM_SLOT_MS
 #    define LANIM_SLOT_MS 5000 // a new animation this often (number and title alternate)
 #endif
 #ifndef LANIM_STOP_MS
-#    define LANIM_STOP_MS 40000 // no animation starts after this much idle (the screen then times out)
+#    define LANIM_STOP_MS 60000 // no animation runs past this much idle (the screen then times out)
 #endif
 
 // Call once with the five layer images (lib/oled.h); the digits and title letters come from them.
