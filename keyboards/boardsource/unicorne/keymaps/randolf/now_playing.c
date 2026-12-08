@@ -55,6 +55,10 @@ void np_receive(const uint8_t *msg, uint8_t *reply, uint32_t now) {
     reply[1] = 1; // bad message
 }
 
+void np_replay(void) {
+    if (ready) card_pending = true, card_on = false; // starts on the next frame (the tap counts as typing)
+}
+
 static void set_px(uint8_t *buf, int r, int c) { // upright -> panel (the left screen is sideways)
     if (r < 0 || r > 127 || c < 0 || c > 31) return;
     int x = 127 - r, y = c;

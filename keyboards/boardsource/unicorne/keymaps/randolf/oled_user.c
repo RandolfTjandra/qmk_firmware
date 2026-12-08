@@ -143,8 +143,30 @@ static void word_track(uint16_t keycode, keyrecord_t *record) {
     if (word_len == 3 && last[0] == 'k' && last[1] == 'a' && last[2] == 'i') next_idle_screen();
 }
 
+// Double-tap EX (tap it twice quickly, nothing else in between) to replay the now-playing sweep.
+// EX still works as a normal hold-for-layer key.
+static void ex_double_tap(uint16_t keycode, keyrecord_t *record) {
+    static uint16_t pressed_at, released_at;
+    static bool     tapped = false; // EX was just tapped: pressed and let go quickly
+    uint16_t        now    = record->event.time;
+    if (keycode != MO(4)) {
+        if (record->event.pressed) tapped = false;
+        return;
+    }
+    if (record->event.pressed) {
+        if (tapped && TIMER_DIFF_16(now, released_at) < TAPPING_TERM) np_replay();
+        tapped     = false;
+        pressed_at = now;
+    } else {
+        tapped      = TIMER_DIFF_16(now, pressed_at) < TAPPING_TERM;
+        released_at = now;
+    }
+}
+
 bool process_record_user(uint16_t keycode, keyrecord_t *record) {
-    if (record->event.pressed && is_keyboard_master()) word_track(keycode, record);
+    if (!is_keyboard_master()) return true;
+    ex_double_tap(keycode, record);
+    if (record->event.pressed) word_track(keycode, record);
     return true;
 }
 

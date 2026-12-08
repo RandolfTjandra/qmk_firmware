@@ -40,3 +40,7 @@ void np_receive(const uint8_t *msg, uint8_t *reply, uint32_t now);
 // Returns NP_OFF (nothing drawn: draw the WPM graph), NP_DRAWING_CARD (the whole screen was
 // replaced) or NP_DRAWING_TICKER (only the graph's area at the top was used).
 uint8_t np_draw(uint8_t *buf, uint32_t now, bool idle);
+
+// Play the current track's sweep again from the start (double-tap EX). Does nothing if no
+// track is showing.
+void np_replay(void);

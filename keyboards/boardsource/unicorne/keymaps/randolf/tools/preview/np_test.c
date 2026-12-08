@@ -84,10 +84,31 @@ int main(int argc, char **argv) {
     t += 50;
     CHECK(frame(buf, t, false) == NP_DRAWING_CARD, "card keeps playing");
 
+    // 4b. double-tap EX replays the sweep from the start
+    for (int i = 0; i < 400; i++, t += 50) {
+        if (i % 60 == 0) ping(t);
+        frame(buf, t, false);
+    }
+    CHECK(frame(buf, t, false) == NP_DRAWING_TICKER, "ticker after the card");
+    np_replay();
+    t += 50;
+    CHECK(frame(buf, t, false) == NP_DRAWING_CARD, "replay: the card plays again");
+    for (int i = 0; i < 40; i++, t += 50) frame(buf, t, false);
+    np_replay();
+    t += 50;
+    frame(buf, t, false);
+    int blank = 1; // just restarted: only the first rows have entered, the bottom is empty
+    for (int x = 0; x < 64; x++)
+        for (int p = 0; p < 4; p++)
+            if (buf[p * 128 + x] & (p == 3 ? 0x3F : 0xFF)) blank = 0; // ignore the dotted rail (col 30)
+    CHECK(blank, "replay mid-sweep starts over from the top");
+
     // 5. clear (paused) goes back to the WPM graph
     uint8_t m[32] = {NP_CLEAR}, r[32];
     np_receive(m, r, t);
     CHECK(frame(buf, t, false) == NP_OFF, "clear: back to WPM");
+    np_replay();
+    CHECK(frame(buf, t, false) == NP_OFF, "replay with nothing playing does nothing");
 
     // 6. helper goes quiet: back to WPM after the timeout
     feed(t);

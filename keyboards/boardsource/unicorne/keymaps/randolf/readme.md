@@ -74,6 +74,9 @@ read bottom to top). It plays to the end even if you change layers; the layer gl
 over it. Then a small ticker with a ♪ scrolls above the layer number. Pause or stop and the
 WPM graph comes back.
 
+**Double-tap EX** (the right outer thumb) to replay the sweep. Two quick taps with nothing in
+between, each under `TAPPING_TERM` (200 ms); holding EX still works as the layer key.
+
 - The Mac side is a separate program, **qmk-now-playing**
   (https://github.com/RandolfTjandra/qmk-now-playing, `~/Dev/qmk-now-playing`). It follows
   Music, draws the title itself (any font, Japanese included) and sends the pixels over QMK
@@ -85,7 +88,7 @@ WPM graph comes back.
 - After 30 s without typing the ticker holds still so the OLED can time out, and a track
   that starts while you're away sweeps in at your next keypress.
 - Speeds: `NP_CARD_PX_PER_S` (40) and `NP_TICKER_PX_PER_S` (20) in `now_playing.h`.
-- Test + preview on the Mac (runs the real `now_playing.c` through 11 checks and writes
+- Test + preview on the Mac (runs the real `now_playing.c` through 15 checks and writes
   `previews/now_playing.gif`): render two strips with the helper
   (`qmk-now-playing render "text" --height 23 --out card.png`, and `--height 16` for the
   ticker), then `tools/.venv/bin/python tools/preview/np_preview.py card.png ticker.png`.
