@@ -56,7 +56,8 @@ move the layer title with `TOP`, move the icons too.
 ### Left screen: idle animations on main
 
 `layer_anim.c`: after 5 s without typing on main, the big "1" and "MAIN" take turns
-animating, a random pick each time: number, then title 5 s later, then number...
+animating, a random pick each time: number, then title straight after it, then the next
+number 5 s after the title started...
 (`LANIM_START_MS`, `LANIM_SLOT_MS`). Number: 3D tumble, odometer (rolls through 2-5 and
 back), jump + flip, tile wave, 3D printer, rotate 360. Title: wave, retype, departure
 board, letter flip. Nothing runs past 60 s idle (`LANIM_STOP_MS`), so the screen still

@@ -387,12 +387,19 @@ bool lanim_draw(uint8_t *buf, uint8_t layer, uint32_t idle_ms, uint32_t now) {
         return false;
     }
     if (idle_ms >= LANIM_STOP_MS) return false;
-    uint32_t slot = (idle_ms - LANIM_START_MS) / LANIM_SLOT_MS, in = (idle_ms - LANIM_START_MS) % LANIM_SLOT_MS;
-    bool     number = slot % 2 == 0; // number, title, number, title...
-    uint32_t pick   = hash(seed + slot) % (number ? N_NUMBER : N_TITLE);
-    int      n      = number ? (int)pick : N_NUMBER + (int)pick;
-    uint32_t start  = LANIM_START_MS + slot * LANIM_SLOT_MS;
-    if (in >= anims[n].ms || start + anims[n].ms > LANIM_STOP_MS) return false;
-    draw_anim(buf, n, (int)(in * ONE / anims[n].ms));
-    return true;
+    // A number animation, then a title one straight after it, then the next number
+    // LANIM_SLOT_MS after the title started; each picked at random.
+    uint32_t start = LANIM_START_MS;
+    for (uint32_t k = 0;; k++) {
+        int nn = (int)(hash(seed + 2 * k) % N_NUMBER), nt = N_NUMBER + (int)(hash(seed + 2 * k + 1) % N_TITLE);
+        uint32_t title = start + anims[nn].ms, next = title + LANIM_SLOT_MS;
+        if (idle_ms < next) {
+            int n = idle_ms < title ? nn : nt;
+            uint32_t s = idle_ms < title ? start : title, in = idle_ms - s;
+            if (in >= anims[n].ms || s + anims[n].ms > LANIM_STOP_MS) return false;
+            draw_anim(buf, n, (int)(in * ONE / anims[n].ms));
+            return true;
+        }
+        start = next;
+    }
 }
