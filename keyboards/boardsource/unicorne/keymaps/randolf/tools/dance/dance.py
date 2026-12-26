@@ -3,6 +3,9 @@
 
   dance.py new NAME VIDEO [--start S] [--seconds S] [--crop X,Y,W,H]   cut the dancers out and draw up a first camera path
   dance.py build NAME [VERSION ...]                                    redraw after editing shots_VERSION.py, and refresh the pages
+  dance.py room NAME                                                   camera never moves: check the cutouts against the empty room (after fill)
+  dance.py bones NAME                                                  fill in bodies and legs the cutouts miss, from everybody's joints (after room)
+  dance.py sharp NAME [VERSION ...]                                    cut everybody out again from the video itself, close up; with versions: only who those cameras miss
   dance.py members NAME [VERSION ...]                                  find every member in every frame, for cameras that stay on one (members.py)
   dance.py fill NAME                                                   cut out again anyone the cutout missed
   dance.py sound NAME [VIDEO]                                          put the video's music on the pages (new does this too)
@@ -16,7 +19,7 @@ from project import DANCES, FPS, H, HERE, ROWS, Project
 import camera, draft, mattes, track
 def run(*a, **k): return subprocess.run([str(x) for x in a], check=True, **k)
 def pool(P_, f, items, chunk=40):
-    global P; P = P_; mattes._room(P); return get_context('fork').Pool(8).imap(f, items, chunksize=chunk)
+    global P; P = P_; mattes.ready(P); return get_context('fork').Pool(8).imap(f, items, chunksize=chunk)
 def _picture(i): return mattes.stage_picture(P, i).tobytes()
 def _raw(i): return P.color(i).tobytes()
 def video(P, name, f, w, h, fmt):
@@ -98,12 +101,18 @@ if __name__ == '__main__':
     q = s.add_parser('new'); q.add_argument('name'); q.add_argument('video'); q.add_argument('--start', type=float, default=0); q.add_argument('--seconds', type=float); q.add_argument('--crop')
     q = s.add_parser('fill'); q.add_argument('name'); q.add_argument('--until', type=int, help='leave frames from here on alone')
     q = s.add_parser('sound'); q.add_argument('name'); q.add_argument('video', nargs='?')
+    q = s.add_parser('room'); q.add_argument('name')
+    q = s.add_parser('bones'); q.add_argument('name')
+    q = s.add_parser('sharp'); q.add_argument('name'); q.add_argument('versions', nargs='*')
     q = s.add_parser('members'); q.add_argument('name'); q.add_argument('--fill', action='store_true'); q.add_argument('versions', nargs='*')
     q = s.add_parser('build'); q.add_argument('name'); q.add_argument('versions', nargs='*')
     q = s.add_parser('keep'); q.add_argument('name'); q.add_argument('version'); q.add_argument('label'); a = p.parse_args()
     if a.do == 'new': new(a)
     elif a.do == 'sound': P = Project(a.name); sound(P, a.video); pages(P)
     elif a.do == 'fill': P = Project(a.name); track.fill(P, a.until)
+    elif a.do == 'room': import room; room.run(Project(a.name))
+    elif a.do == 'bones': import bones; bones.run(Project(a.name))
+    elif a.do == 'sharp': import sharp; P = Project(a.name); sharp.followed(P, a.versions) if a.versions else sharp.run(P)
     elif a.do == 'members': import members; P = Project(a.name); members.find(P, a.versions or ('balanced',)); a.fill and members.fill(P)
     elif a.do == 'keep': keep(a)
     else: P = Project(a.name); build(P, a.versions or P.versions)

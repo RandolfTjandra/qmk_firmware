@@ -165,12 +165,17 @@ then. Typing **ran** swaps it to the **ID card** (`randolf_idcard.h`, QR to GitH
 | | | | 55 | WANNABE · original (mega) |
 | | | | 56 | WANNABE · balanced (mega) |
 | | | | 57 | How You Like That (mega) |
+| | | | 58 | DDD (mega) |
+| | | | 59 | Love Options (mega) |
+| | | | 60 | Abracadabra (mega) |
 
 Screen 55 plays the full dance at 20 fps. A single portrait view pans between dancers and pulls back during crossings. It runs 188 seconds. The [local player](mockups/new_screens/dancer11/player.html) includes chapter jumps.
 
 Screen 56 is the same dance with another camera: it follows whoever dances the most, with quick pans (`dances/wannabe`, made with `tools/dance`).
 
 Screen 57 is How You Like That, made the same way (`dances/how-you-like-that`); the backup dancers are painted out.
+
+Screens 58 and 59 are DDD and Love Options, made the same way (`dances/ddd`, `dances/love-options`). Screen 60 is Abracadabra (`dances/abracadabra`), from a video cut together from many shots, so the screen cuts where the video does.
 
 In the picker, a dance's big preview links to its camera page and to its versions side by side, both with the original video.
 

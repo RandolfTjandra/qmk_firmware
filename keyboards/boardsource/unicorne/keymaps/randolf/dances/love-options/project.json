@@ -1,0 +1,35 @@
+{
+  "title": "Love Options",
+  "width": 872,
+  "frames": 3830,
+  "video_start": 0.0,
+  "video_crop": [
+    0,
+    216,
+    3840,
+    1760
+  ],
+  "height_range": [
+    120,
+    390
+  ],
+  "skin": true,
+  "fill_gaps": false,
+  "screens": {"IDLE_LOVEOPTIONS": "balanced"},
+  "track": true,
+  "legs": "bare",
+  "still": [
+    [
+      366,
+      326,
+      122,
+      74
+    ]
+  ],
+  "labels": {
+    "darkdenim": "Dark denim shorts",
+    "blackshorts": "Black shorts",
+    "whitetrim": "White trim shorts",
+    "lightdenim": "Light denim shorts"
+  }
+}

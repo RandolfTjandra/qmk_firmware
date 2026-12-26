@@ -29,7 +29,7 @@ For another take, add `shots_balanced.py` (it can import from `shots_first` and 
 
 What has worked:
 
-- No jump cuts. Silhouettes look alike, so a cut reads as a glitch. `QUICK = True` makes every change of person one quick pan, pulling back if it would cross empty floor.
+- No jump cuts, unless the video itself cuts. Silhouettes look alike, so a cut reads as a glitch. `QUICK = True` makes every change of person one quick pan, pulling back if it would cross empty floor.
 - Follow the action. Equal time for everyone comes second.
 - Leave room for arms. `ARMS = .36` eases a close-up back when they'd be cut off.
 
@@ -39,11 +39,25 @@ Clothes are white and bare skin is black with an outline. The skin colour is lea
 
 `video/` is not committed. `work/` (pictures and cutouts) and `out/` are made by the tool and not committed either; a three-minute video needs about 1.5 GB. `build` needs `work/`.
 
+### Clothes the colour of the wall
+
+`dance.py sharp my-dance`, after `fill`, cuts everybody out again from the video itself, close up and with more contrast. The first cutouts come from a stage only 400 pixels high, where a white top on a white curtain disappears. It takes about a minute for every 15 seconds of a 4K video. Run `bones` again afterwards if the dance uses it. The cutouts before it are kept in `work/masks_stage.cache`.
+
+With versions, `dance.py sharp my-dance first`, it only cuts out the people those cameras are on and who are missing, into `work/masks_members.cache`. Put `MASKS = 'masks_members.cache'` in their shots files to use it.
+
+### Videos whose camera never moves
+
+- `dance.py fill my-dance`, then `dance.py room my-dance`: works out what the empty room looks like and checks every cutout against it. It puts back hands, hair, shoes and whole people that were missed, and takes out bits of wall or window that stuck to somebody. The first cutouts are kept in `work/masks_first.cache`.
+- `"bare": {"A": "face hands", "B": "face hands forearms waist"}` says where each dancer has bare skin, for clothes or hair of nearly the same colour. It needs `dance.py members` first.
+- `dance.py bones my-dance`, after `room`: fills torsos and legs in from the joints, for white clothes on a white wall and legs that blur away when they move. `"still": [[x, y, w, h]]` (stage pixels) names spots with things on the floor that stick to feet. `"legs": "bare"` counts legs as skin whatever the light does to their colour. The cutouts from before are kept in `work/masks_bones.cache`.
+
 ### Videos whose camera moves, or cuts
 
 - `"track": true` follows each dancer by their joints in every frame, so the marks in `FOLLOW` only have to say who, about once a second. Give group shots a letter and list it in `GROUPS`.
 - `"source_cuts": [1910]` lists the frames where the video itself cuts, so nothing is smoothed across them. `size_window` (such as `[8, 7]`) follows zooming in and out faster, and `follow_window` does the same sideways.
 - `dance.py fill my-dance` cuts out again anyone the first pass missed; it tends to skip someone when there are many people.
+- For a video cut together from many shots, put `EDIT = True` in the shots file and every cut in `source_cuts`. Each shot is framed by itself (the whole body, or from the head down to the edge of the picture) and the screen cuts where the video does. `WIDTH = {262: 210}` sets the width of the shot that starts at frame 262. `dances/abracadabra` is an example; its `prep.py` evens out the lighting and crops the shots first.
+- `"even_light": true` looks for skin as if the stage lights were always up, so faces don't blink when they dim. `"skin_places": true` only looks where the joints say skin can be, which keeps blonde hair, belts and shiny leather out of it.
 - Extra dancers have to be painted out per video. `dances/how-you-like-that/leads.py` does it by the colour of their tops, and is a starting point.
 - For a camera that stays on one member, first name everybody in `who` and get `shots_balanced.py` right. `dance.py members my-dance` then finds each of them in every frame by what they wear (`--fill` also cuts out anyone the cutouts miss, for these cameras only). A version is two lines: `from members import shots` and `globals().update(shots(__file__, 'A'))`. `"labels": {"VERSION": "Name"}` in `project.json` names the tabs and sets their order. With backup dancers around, a project can correct the result in `members_extra.py`.
 

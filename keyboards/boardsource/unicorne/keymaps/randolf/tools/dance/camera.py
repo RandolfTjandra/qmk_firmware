@@ -2,7 +2,7 @@
 import importlib, json
 from multiprocessing import get_context
 import numpy as np
-from mattes import matte
+from mattes import matte, ready
 from project import FPS, ROWS
 import track
 # how far her arms go to each side of her middle, per frame, in stage pixels
@@ -25,11 +25,13 @@ def _one(a):
         else: r = 0 if not thin else min(r, int(.42 * h))
         out.append(r)
     return out
-def reach(P_, x, head, low):
-    global P; P = P_
-    with get_context("fork").Pool(8) as p: return np.array(p.map(_one, zip(range(len(x)), x, head, low), chunksize=60), float)
+def reach(P_, x, head, low, first=0):
+    global P; P = P_; ready(P)
+    with get_context("fork").Pool(8) as p: return np.array(p.map(_one, zip(range(first, first + len(x)), x, head, low), chunksize=60), float)
 def build(P, v):
-    shots = importlib.import_module('shots_' + v); FOLLOW, LENS, LENSES, who = shots.FOLLOW, shots.LENS, shots.LENSES, shots.who; QUICK, ARMS = getattr(shots, 'QUICK', False), getattr(shots, 'ARMS', 0); N, W, masks = P.N, P.W, P.masks
+    shots = importlib.import_module('shots_' + v)
+    if getattr(shots, 'EDIT', False): import edit; return edit.build(P, v, shots)
+    FOLLOW, LENS, LENSES, who = shots.FOLLOW, shots.LENS, shots.LENSES, shots.who; QUICK, ARMS = getattr(shots, 'QUICK', False), getattr(shots, 'ARMS', 0); N, W, masks = P.N, P.W, P.masks
     hard = P.cfg.get('source_cuts', []); sw, ss = P.cfg.get('size_window', [30, 16])  # frames where the video itself cuts; how slowly her height is followed (quicker if the video's camera moves in and out)
     def runs(f):  # smooth each person's stretch on its own
         return lambda a, r: np.concatenate([f(p, r) for p in np.split(a, sorted({*cuts, *hard}))])

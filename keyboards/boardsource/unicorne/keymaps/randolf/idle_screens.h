@@ -64,11 +64,14 @@ enum {
     IDLE_WANNABE,   // ITZY WANNABE, continuous pan between dancers
     IDLE_BALANCED,  // ITZY WANNABE, following whoever dances the most, with quick pans
     IDLE_LIKETHAT,  // BLACKPINK How You Like That, following whoever dances the most, with quick pans
+    IDLE_DDD,       // EXID DDD, following whoever dances the most, with quick pans
+    IDLE_LOVEOPTIONS, // BESTie Love Options, following whoever dances the most, with quick pans
+    IDLE_ABRACADABRA, // Brown Eyed Girls Abracadabra, a lead in every shot, cutting where the video cuts
     IDLE_SCREENS
 };
 
 // Mega screens take most of the flash (about 1.4 MB each), so only one of them can be switched on.
-#define IDLE_MEGA(X) X(IDLE_WANNABE) X(IDLE_BALANCED) X(IDLE_LIKETHAT)
+#define IDLE_MEGA(X) X(IDLE_WANNABE) X(IDLE_BALANCED) X(IDLE_LIKETHAT) X(IDLE_DDD) X(IDLE_LOVEOPTIONS) X(IDLE_ABRACADABRA)
 
 #define IDLE_BUF_SIZE 512 // 128x32 raw OLED buffer
 

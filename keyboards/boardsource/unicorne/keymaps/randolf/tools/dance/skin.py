@@ -10,8 +10,13 @@ BITS, STEP, REACH = 5, 5 * FPS, 8 * FPS  # colours in 32 x 32 x 32 boxes of LAB;
 def boxes(bgr):
     a = cv.cvtColor(cv.GaussianBlur(bgr, (3, 3), 0), cv.COLOR_BGR2LAB); a = a.astype(int)  # colour gets finer steps than brightness: it varies less
     return (a[..., 0] >> 3) << 10 | np.clip((a[..., 1] - 104) // 3, 0, 31) << 5 | np.clip((a[..., 2] - 80) // 3, 0, 31)
+def lit(P, i, bgr):
+    """With "even_light": true in project.json (stage lights that go up and down): the people as bright as they'd be with the lights on."""
+    if not P.cfg.get('even_light'): return bgr
+    a = bgr[cv.erode((P.masks[i] > 128).astype('uint8'), np.ones((5, 5), 'uint8')) > 0]
+    k = np.clip(205 / max(1, np.percentile(a.max(axis=1), 97)), 1, 3) if len(a) > 200 else 1; return cv.convertScaleAbs(bgr, alpha=float(k))
 def _samples(i):
-    im = P.color(i); lab = cv.cvtColor(im, cv.COLOR_BGR2LAB).astype(float); box = boxes(im); m = cv.erode((P.masks[i] > 128).astype('uint8'), np.ones((3, 3), 'uint8')) > 0; yes, no = [], []
+    im = lit(P, i, P.color(i)); lab = cv.cvtColor(im, cv.COLOR_BGR2LAB).astype(float); box = boxes(im); m = cv.erode((P.masks[i] > 128).astype('uint8'), np.ones((3, 3), 'uint8')) > 0; yes, no = [], []
     def at(p, r):  # the pixels of the cutout around a point
         x, y, r = int(p[0]), int(p[1]), max(1, int(r)); s = np.s_[max(0, y - r):max(0, y + r + 1), max(0, x - r):max(0, x + r + 1)]; k = m[s]
         return (lab[s][k], box[s][k]) if k.sum() >= 3 else None
@@ -59,6 +64,8 @@ def learn(P_):
             a, b, d, e = S[min(k, len(S) - 1)]; y[a] += b; n[d] += e
         y, n = soft(y / max(1, y.sum())), soft(n / max(1, n.sum())); out.append((255 * y / (y + n + 2e-6)).astype('uint8'))
     np.save(P.work / 'skin.npy', np.stack(out)); print('learned the skin colour from', sum(int(s[1].sum()) for s in S), 'pixels')
+def ready(P):  # before several workers start, or they'd all learn it at once
+    if P.cfg.get('skin', True) not in (False, 'warm') and not (P.work / 'skin.npy').exists(): learn(P)
 def mask(P, i, bgr):
     if not hasattr(P, '_skin'):
         if not (P.work / 'skin.npy').exists(): learn(P)

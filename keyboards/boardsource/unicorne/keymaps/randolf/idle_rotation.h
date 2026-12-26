@@ -61,6 +61,9 @@ static const bool idle_screen_on[IDLE_SCREENS] = {
     [IDLE_WANNABE] = false,
     [IDLE_BALANCED] = false,
     [IDLE_LIKETHAT] = true,
+    [IDLE_DDD] = false,
+    [IDLE_LOVEOPTIONS] = false,
+    [IDLE_ABRACADABRA] = false,
 };
 
 // Play order; after boot the keyboard starts on the first one that's switched on.
@@ -69,6 +72,9 @@ static const uint8_t idle_order[] = {
     IDLE_WANNABE,
     IDLE_BALANCED,
     IDLE_LIKETHAT,
+    IDLE_DDD,
+    IDLE_LOVEOPTIONS,
+    IDLE_ABRACADABRA,
     IDLE_KAI,
     IDLE_DRIVE,
     IDLE_CASSETTE,

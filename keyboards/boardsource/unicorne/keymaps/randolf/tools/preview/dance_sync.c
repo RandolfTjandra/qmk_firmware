@@ -128,7 +128,7 @@ int main(int c, char **v) {
     helper_gone = true, run(12000, false, false), check(!dancing(), "helper gone for 10 s: usual screen");
     // without music: "kai" to the dance, then don't touch it
     stop(), helper_gone = false, run(3000, false, false);
-    int frames = mega == IDLE_LIKETHAT ? 3404 : 3760, at = 0, n = 0;
+    int frames = mega == IDLE_LIKETHAT ? 3404 : mega == IDLE_DDD ? 4096 : mega == IDLE_LOVEOPTIONS ? 3830 : mega == IDLE_ABRACADABRA ? 3664 : 3760, at = 0, n = 0;
     for (; !idle_screen_on[idle_order[at]]; at++) {}
     for (; idle_order[at] != mega; at = (at + 1) % IDLE_SCREENS) if (idle_screen_on[idle_order[(at + 1) % IDLE_SCREENS]]) n++;
     for (int i = 0; i < n; i++) type(' '), type('k'), type('a'), type('i'), run(1500, false, false);

@@ -2747,6 +2747,9 @@ void idle_scene_aquarium(const idle_in_t *in); // screens/aquarium.c
 void idle_scene_wannabe(const idle_in_t *in); // screens/wannabe.c
 void idle_scene_balanced(const idle_in_t *in); // screens/balanced.c
 void idle_scene_likethat(const idle_in_t *in); // screens/likethat.c
+void idle_scene_ddd(const idle_in_t *in); // screens/ddd.c
+void idle_scene_loveoptions(const idle_in_t *in); // screens/loveoptions.c
+void idle_scene_abracadabra(const idle_in_t *in); // screens/abracadabra.c
 void idle_scene_pendulum(const idle_in_t *in); // screens/pendulum.c
 
 // Screens switched off in idle_rotation.h are left out of the firmware: the switches are constants, so the
@@ -2829,6 +2832,9 @@ void idle_render(uint8_t screen, const idle_in_t *in, uint8_t *raw) {
         SCREEN(IDLE_WANNABE, idle_scene_wannabe);
         SCREEN(IDLE_BALANCED, idle_scene_balanced);
         SCREEN(IDLE_LIKETHAT, idle_scene_likethat);
+        SCREEN(IDLE_DDD, idle_scene_ddd);
+        SCREEN(IDLE_LOVEOPTIONS, idle_scene_loveoptions);
+        SCREEN(IDLE_ABRACADABRA, idle_scene_abracadabra);
         SCREEN(IDLE_PENDULUM, idle_scene_pendulum);
         SCREEN(IDLE_CHIIKAWA, screen_chiikawa);
     }

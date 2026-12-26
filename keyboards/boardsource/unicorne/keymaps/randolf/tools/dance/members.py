@@ -30,6 +30,15 @@ def looks(i):  # colours down each person found: hair, arms, chest, thighs, knee
 def ways(n, K):  # every way to match K members with the n people found; n itself means "not found"
     a = np.array(list(itertools.product(range(n + 1), repeat=K))); lost = a == n; b = np.where(lost, -1 - np.arange(K), a); b.sort(axis=1)
     return a[(np.diff(b, axis=1) != 0).all(axis=1) & (lost.sum(axis=1) <= max(1, K - n))]
+def no_jumps(out, cuts=()):
+    """Drops a few frames where somebody seems to be right across the stage and back: that's somebody else."""
+    out = out.copy()
+    for k in range(out.shape[1]):
+        i = np.flatnonzero(~np.isnan(out[:, k])); x = out[i, k]; new = np.flatnonzero((abs(np.diff(x)) > 40 + 4 * np.diff(i)) | np.isin(i[1:], cuts)) + 1; parts = np.split(np.arange(len(i)), new)
+        for b, p in enumerate(parts[1:-1], 1):
+            l, r = parts[b - 1][-1], parts[b + 1][0]
+            if len(p) < 12 and not any(i[l] < c <= i[r] for c in cuts) and abs(x[p] - np.interp(i[p], [i[l], i[r]], [x[l], x[r]])).min() > 60: out[i[p], k] = np.nan
+    return out
 def find(P_, cams=('balanced',), last=None):
     global PEOPLE, P
     P = P_; LAST = last or P.cfg.get('members_until', P.N); cams = [json.loads((P.out / f'camera_{v}.json').read_text()) for v in cams]; WHO = members(P, cams[0]); K = len(WHO); CUTS = P.cfg.get('source_cuts', [])
@@ -74,6 +83,7 @@ def find(P_, cams=('balanced',), last=None):
         out[i] = states[i][k]
         if back[i] is not None: k = int(back[i][k])
     if (P.dir / 'members_extra.py').exists(): spec = importlib.util.spec_from_file_location('members_extra', P.dir / 'members_extra.py'); own = importlib.util.module_from_spec(spec); spec.loader.exec_module(own); out = own.extra(P, out)
+    out = no_jumps(out, CUTS)
     np.save(P.work / 'members.npy', out); print('found', dict(zip(WHO, (~np.isnan(out)).mean(axis=0).round(2).tolist())), 'longest gaps in frames', dict(zip(WHO, [max((len(list(g)) for v, g in itertools.groupby(np.isnan(out[:, k])) if v), default=0) for k in range(K)])))
     for c in cams:
         who = np.array(c['person'][:LAST]); ch = np.flatnonzero(who[1:] != who[:-1]); bad = [i for i in range(LAST) if who[i] in WHO and (not len(ch) or abs(ch - i).min() > 12) and abs(out[i, WHO.index(who[i])] - c['x'][i]) > 30]; print('disagrees with a named camera in', len(bad), 'frames; seconds', sorted({b // 20 for b in bad}))
