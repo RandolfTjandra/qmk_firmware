@@ -1,0 +1,19 @@
+{
+  "title": "WANNABE",
+  "width": 760,
+  "frames": 3760,
+  "video_start": 2.55,
+  "stage_crop": [
+    100,
+    100
+  ],
+  "height_range": [
+    150,
+    300
+  ],
+  "skin": true,
+  "fill_gaps": true,
+  "compare": {
+    "ChatGPT's": "../../screens/wannabe/dance.h"
+  }
+}
