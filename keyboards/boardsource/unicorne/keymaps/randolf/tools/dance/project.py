@@ -15,5 +15,6 @@ class Project:
         x, y = s.crop; return cv.imread(str(s.work / 'stage' / f'{i:04}.jpg'))[y:y + H, x:x + s.W]
     @property
     def masks(s):
-        if not hasattr(s, '_m'): s._m = np.memmap(s.work / 'masks.cache', mode='r', shape=(s.N, H, s.W), dtype='uint8')
+        if not hasattr(s, '_m'): s.use('masks.cache')
         return s._m
+    def use(s, f): s._m = np.memmap(s.work / f, mode='r', shape=(s.N, H, s.W), dtype='uint8')  # which cutouts

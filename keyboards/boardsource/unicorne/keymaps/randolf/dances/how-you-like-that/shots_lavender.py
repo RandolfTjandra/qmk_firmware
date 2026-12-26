@@ -1,4 +1,3 @@
-"""The camera stays on her for the whole song (see member.py)."""
-from member import LENS, LENSES, follow, who
-FOLLOW = follow('D')
-QUICK, ARMS = True, .4
+"""The camera stays on one member for the whole song (tools/dance/members.py works out where)."""
+from members import shots
+globals().update(shots(__file__, 'D'))

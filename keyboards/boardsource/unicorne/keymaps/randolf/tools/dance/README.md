@@ -45,7 +45,7 @@ Clothes are white and bare skin is black with an outline. The skin colour is lea
 - `"source_cuts": [1910]` lists the frames where the video itself cuts, so nothing is smoothed across them. `size_window` (such as `[8, 7]`) follows zooming in and out faster, and `follow_window` does the same sideways.
 - `dance.py fill my-dance` cuts out again anyone the first pass missed; it tends to skip someone when there are many people.
 - Extra dancers have to be painted out per video. `dances/how-you-like-that/leads.py` does it by the colour of their tops, and is a starting point.
-- A camera that stays on one member needs to know where that person is all the time. `dances/how-you-like-that/members.py` works that out by their outfits, and `member.py` turns it into a version. `"labels": {"VERSION": "Name"}` in `project.json` names the tabs and sets their order.
+- For a camera that stays on one member, first name everybody in `who` and get `shots_balanced.py` right. `dance.py members my-dance` then finds each of them in every frame by what they wear (`--fill` also cuts out anyone the cutouts miss, for these cameras only). A version is two lines: `from members import shots` and `globals().update(shots(__file__, 'A'))`. `"labels": {"VERSION": "Name"}` in `project.json` names the tabs and sets their order. With backup dancers around, a project can correct the result in `members_extra.py`.
 
 ## In the screen picker
 

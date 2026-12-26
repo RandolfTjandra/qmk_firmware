@@ -19,5 +19,12 @@
   "screens": {
     "IDLE_WANNABE": null,
     "IDLE_BALANCED": "balanced"
+  },
+  "labels": {
+    "blacktee": "Black tee",
+    "whitetop": "White top",
+    "redtop": "Red top",
+    "longsleeves": "Long sleeves",
+    "blacktank": "Black tank"
   }
 }

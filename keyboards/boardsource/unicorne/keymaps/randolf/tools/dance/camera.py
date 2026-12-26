@@ -49,7 +49,7 @@ def build(P, v):
         elif w0 + 1 < len(sec) and ws[w0] != ws[w0 + 1]: u = np.clip((u - .1) / .9, 0, 1); u = u * u * (3 - 2 * u)
         aim[a:b] = x0 + (x1 - x0) * u
     torso = np.full(N, np.nan); found = np.zeros(N, bool)
-    if P.cfg.get('track'):  # where she really is in every frame; the marks only say who
+    if P.cfg.get('track') or getattr(shots, 'TRACK', False):  # where she really is in every frame; the marks only say who
         for a, b in zip([0, *cuts], [*cuts, N]):
             m = {round(s * FPS): p for s, p, w in FOLLOW if a <= round(s * FPS) < b and w == person[a]}
             if not m or person[a] in getattr(shots, 'GROUPS', ()): continue

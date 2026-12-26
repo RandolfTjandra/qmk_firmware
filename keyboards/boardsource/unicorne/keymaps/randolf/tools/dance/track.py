@@ -47,7 +47,8 @@ def fill(P, last=None, first=0, M=None):
     M = np.memmap(P.work / 'masks.cache', mode='r+', shape=(P.N, H, P.W), dtype='uint8')[first:] if M is None else M; jobs = []  # M[0] is frame `first`
     for i, ps in enumerate(everybody_cached(P)[first:last]):
         for q, t in ps:
-            if 8 < q < P.W - 8 and (M[i][:, int(q) - 8:int(q) + 8] > 100).sum() < 13 * t: w = int(max(60, 2.6 * t)); jobs.append((i, max(0, int(q) - w), min(P.W, int(q) + w)))
+            c = int(min(max(q, 8), P.W - 8))  # half out of the picture is still worth cutting out
+            if abs(q - c) < 25 and (M[i][:, c - 8:c + 8] > 100).sum() < 13 * t: w = int(max(60, 2.6 * t)); jobs.append((i, max(0, int(q) - w), min(P.W, int(q) + w)))
     d = P.work / 'fill'; shutil.rmtree(d, ignore_errors=True); d.mkdir()
     for k, (i, a, b) in enumerate(jobs): cv.imwrite(str(d / f'{k:04}.jpg'), cv.resize(P.color(first + i)[:, a:b], None, fx=2, fy=2, interpolation=cv.INTER_CUBIC), [cv.IMWRITE_JPEG_QUALITY, 95])
     for p in [subprocess.Popen([str(HERE / 'people'), str(d), str(k), '4']) for k in range(4)]: p.wait()

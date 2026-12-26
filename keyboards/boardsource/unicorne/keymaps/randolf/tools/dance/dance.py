@@ -3,11 +3,12 @@
 
   dance.py new NAME VIDEO [--start S] [--seconds S] [--crop X,Y,W,H]   cut the dancers out and draw up a first camera path
   dance.py build NAME [VERSION ...]                                    redraw after editing shots_VERSION.py, and refresh the pages
+  dance.py members NAME [VERSION ...]                                  find every member in every frame, for cameras that stay on one (members.py)
   dance.py fill NAME                                                   cut out again anyone the cutout missed
   dance.py sound NAME [VIDEO]                                          put the video's music on the pages (new does this too)
   dance.py keep NAME VERSION LABEL                                     put a copy of a camera path aside before changing it
 """
-import argparse, base64, json, shutil, subprocess, sys, tempfile
+import argparse, base64, importlib, json, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from multiprocessing import get_context
 import numpy as np, cv2 as cv
@@ -65,7 +66,7 @@ def panel(P, dance, tag):  # what the keyboard's own code shows for a dance.h
     assert (o[P.N:] == o[P.N]).all(), 'moves while the keyboard is at rest'; o[:P.N].tofile(P.out / f'screen_{tag}.bin'); return o[:P.N]
 def build(P, versions):
     for v in versions:
-        print('---', v); camera.build(P, v); cam = json.loads((P.out / f'camera_{v}.json').read_text()); draft.report(P, v, cam)
+        print('---', v); P.use(getattr(importlib.import_module('shots_' + v), 'MASKS', 'masks.cache')); camera.build(P, v); cam = json.loads((P.out / f'camera_{v}.json').read_text()); draft.report(P, v, cam)
         raw = b''.join(pool(P, _frame, zip(range(P.N), cam['x'], cam['top'], cam['width']))); (P.out / f'frames_{v}.bin').write_bytes(raw)
         rows = np.frombuffer(raw, '<u4').reshape(P.N, ROWS); vocab, idx, bases = [], [], []
         for a in range(0, P.N, 940):  # a dictionary of rows per 940 frames, so an index fits 16 bits
@@ -97,10 +98,12 @@ if __name__ == '__main__':
     q = s.add_parser('new'); q.add_argument('name'); q.add_argument('video'); q.add_argument('--start', type=float, default=0); q.add_argument('--seconds', type=float); q.add_argument('--crop')
     q = s.add_parser('fill'); q.add_argument('name'); q.add_argument('--until', type=int, help='leave frames from here on alone')
     q = s.add_parser('sound'); q.add_argument('name'); q.add_argument('video', nargs='?')
+    q = s.add_parser('members'); q.add_argument('name'); q.add_argument('--fill', action='store_true'); q.add_argument('versions', nargs='*')
     q = s.add_parser('build'); q.add_argument('name'); q.add_argument('versions', nargs='*')
     q = s.add_parser('keep'); q.add_argument('name'); q.add_argument('version'); q.add_argument('label'); a = p.parse_args()
     if a.do == 'new': new(a)
     elif a.do == 'sound': P = Project(a.name); sound(P, a.video); pages(P)
     elif a.do == 'fill': P = Project(a.name); track.fill(P, a.until)
+    elif a.do == 'members': import members; P = Project(a.name); members.find(P, a.versions or ('balanced',)); a.fill and members.fill(P)
     elif a.do == 'keep': keep(a)
     else: P = Project(a.name); build(P, a.versions or P.versions)
