@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>After hours · Unicorne</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0e1016;color:#d7ebff;margin:0;font:15px/1.4 system-ui}
+main{max-width:790px;width:94%;margin:clamp(14px,4vh,50px) auto}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header,footer,small,output{font:12px ui-monospace,monospace;letter-spacing:.04em}
+header,small{color:#ffbd88}
+h1{font:normal clamp(34px,6vw,54px) Georgia,serif;letter-spacing:-.04em;margin:8px 0 15px}
+section{display:grid;grid-template-columns:repeat(3,1fr);gap:2%}
+article{text-align:center;background:#171a22;border-radius:12px;padding:14px 0}
+h2{font-size:clamp(13px,2.6vw,19px);font-weight:550;letter-spacing:-.03em;margin:5px 0 14px}
+canvas{display:block;width:min(89%,15vh,160px);height:auto;margin:auto;image-rendering:pixelated;outline:5px solid #282a30;border-radius:2px}
+.native canvas{width:32px}
+nav{margin:18px 0}
+button{background:#262b35;border:none;color:inherit;border-radius:7px;font:inherit;cursor:pointer;padding:10px 13px}
+#play{background:#ffbd88;color:#171a22;width:75px}
+input{accent-color:#ffbd88;flex:1;min-width:34px;cursor:pointer}
+footer{border-top:1px solid #303442;padding-top:14px;color:#99a5b8}
+@media(max-width:480px){button{padding:10px;font-size:13px}header,footer,small,output{font-size:10px}#play{width:60px}}
+</style>
+<main>
+<header><span>UNICORNE / RIGHT OLED</span><span>32 × 128 &nbsp; · &nbsp; 1 BIT</span></header>
+<h1>After hours</h1>
+<section>
+<article><small>01　月見</small><h2>Moon watch</h2><canvas width="32" height="128" aria-label="A rooftop cat flicks its tail under a shooting star"></canvas></article>
+<article><small>02　くらげ</small><h2>Kurage</h2><canvas width="32" height="128" aria-label="A jellyfish pulses among rising bubbles"></canvas></article>
+<article><small>03　屋台</small><h2>Midnight ramen</h2><canvas width="32" height="128" aria-label="Chopsticks lift noodles from a steaming bowl"></canvas></article>
+</section>
+<nav><button id="play">Pause</button><input aria-label="Frame" type="range" min="0" max="159" value="0"><output>001/160</output><button id="size">View 1×</button></nav>
+<footer><span>8 s loop · 20 fps</span><span>Drag to inspect a frame</span></footer>
+</main>
+<script>
+const clips=/*frames*/.map(s=>atob(s));
+const contexts=Array.from(document.querySelectorAll('canvas'),c=>c.getContext('2d'));
+const slider=document.querySelector('input'), play=document.querySelector('#play'), size=document.querySelector('#size');
+let frame=0, running=false, origin=0;
+function show(index){
+  frame=index;
+  slider.value=index;
+  document.querySelector('output').value=String(index+1).padStart(3,'0')+'/160';
+  contexts.forEach((ctx,k)=>{
+    const bytes=clips[k];
+    ctx.fillStyle='#0e1016';
+    ctx.fillRect(0,0,32,128);
+    ctx.fillStyle='#d7ebff';
+    for(let i=0;i<4096;i++)
+      if(bytes.charCodeAt(index*512+(i>>3)) & (1<<(i&7))) ctx.fillRect(i%32,i>>5,1,1);
+  });
+}
+function toggle(on){
+  running=on;
+  origin=performance.now()-frame*50;
+  play.textContent=on?'Pause':'Play';
+}
+function tick(now){
+  const next=Math.floor(Math.max(0,now-origin)/50)%160;
+  if(running && frame!==next) show(next);
+  requestAnimationFrame(tick);
+}
+slider.oninput=()=>{toggle(false);show(+slider.value)};
+play.onclick=()=>toggle(!running);
+size.onclick=()=>size.textContent=document.body.classList.toggle('native')?'Enlarge':'View 1×';
+show(0);
+toggle(!matchMedia('(prefers-reduced-motion: reduce)').matches);
+requestAnimationFrame(tick);
+</script>
+</html>

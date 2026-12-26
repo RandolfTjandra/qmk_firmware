@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Keystrokes · Unicorne</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0e1016;color:#d7ebff;margin:0;font:15px/1.4 system-ui}
+main{max-width:790px;width:94%;margin:clamp(14px,4vh,50px) auto}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:8px}
+header,footer,small,output{font:12px ui-monospace,monospace;letter-spacing:.04em}
+header,small{color:#8be3c5}
+h1{font:normal clamp(34px,6vw,54px) Georgia,serif;letter-spacing:-.04em;margin:8px 0 15px}
+section{display:grid;grid-template-columns:repeat(3,1fr);gap:2%}
+article{text-align:center;background:#171a22;border-radius:12px;padding:14px 0}
+h2{font-size:clamp(13px,2.6vw,19px);font-weight:550;letter-spacing:-.03em;margin:5px 0 14px}
+canvas{display:block;width:min(89%,13vh,160px);height:auto;margin:auto;image-rendering:pixelated;outline:5px solid #282a30;border-radius:2px}
+.native canvas{width:32px}
+nav{margin:18px 0}
+button{background:#262b35;border:none;color:inherit;border-radius:7px;font:inherit;cursor:pointer;padding:10px 13px}
+#play{background:#8be3c5;color:#171a22;width:75px}
+input{accent-color:#8be3c5;flex:1;min-width:34px;cursor:pointer}
+footer{border-top:1px solid #303442;padding-top:14px;color:#99a5b8}
+@media(max-width:480px){button{padding:10px;font-size:13px}header,footer,small,output{font-size:10px}#play{width:60px}}
+</style>
+<style>
+article p{font-size:clamp(11px,1.6vw,14px);margin:16px 5px 0;color:#afbdcf}
+nav button{flex:1;touch-action:manipulation}
+button.active{background:#8be3c5;color:#0e1016}
+button:disabled{opacity:.45}
+aside{color:#afbdcf;font-size:14px;margin-bottom:16px}
+</style>
+<main>
+<header><span>UNICORNE / RIGHT OLED</span><span id="state">AUTO DEMO</span></header>
+<h1>Keystrokes</h1>
+<aside>Type anywhere or tap the pads below. Try alternating F and J, then type a sentence and let go.</aside>
+<section>
+<article><small>01　太鼓</small><h2>Paw beat</h2><canvas width="32" height="128"></canvas><p>One paw per hand</p></article>
+<article><small>02　宇宙</small><h2>Liftoff</h2><canvas width="32" height="128"></canvas><p>Type to climb</p></article>
+<article><small>03　織物</small><h2>Loom</h2><canvas width="32" height="128"></canvas><p>Weave by hand</p></article>
+</section>
+<nav><button>F · Left</button><button>J · Right</button><button>Demo</button><button>View 1×</button></nav>
+<footer><span>32 × 128 · 20 fps</span><span>Local only · No text saved</span></footer>
+</main>
+<script>
+const engines=/*modules*/.map(b=>new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob(b),c=>c.charCodeAt(0)))).exports);
+const contexts=Array.from(document.querySelectorAll('canvas'),c=>c.getContext('2d'));
+const buttons=document.querySelectorAll('button'),state=document.querySelector('#state');
+let demo=true, f=0, idle=0;
+const count=[0,0],flash=[0,0];
+function hit(h){
+  count[h]=Math.min(count[h]+1,16);
+  flash[h]=3;
+  idle=0;
+}
+function manual(h){
+  demo=false;
+  state.textContent='LIVE INPUT';
+  hit(h);
+}
+buttons[0].onclick=()=>manual(0);
+buttons[1].onclick=()=>manual(1);
+buttons[2].onclick=()=>{demo=true;f=0;state.textContent='AUTO DEMO'};
+buttons[3].onclick=()=>buttons[3].textContent=document.body.classList.toggle('native')?'Enlarge':'View 1×';
+addEventListener('keydown',e=>{
+  if(e.repeat||e.metaKey||e.altKey||e.ctrlKey||e.isComposing)return;
+  if(!/^(Key[A-Z]|Digit[0-9]|Space|Backspace|Comma|Period|Semicolon|Slash|Quote|Minus|Equal)$/.test(e.code))return;
+  if(e.code==='Space' && e.target.tagName==='BUTTON')return;
+  e.preventDefault();
+  manual(/^(Key[QWERTASDFGZXCVB]|Digit[12345])$/.test(e.code)?0:1);
+});
+function tick(){
+  if(demo){
+    if(f<36?f%10===0:f<106&&f%3===0) hit((Math.floor(f/3)+Math.floor(f/10))%2);
+    f=(f+1)%160;
+  }
+  engines.forEach((engine,k)=>{
+    const ptr=engine.step(count[0],count[1],idle>=1200);
+    const rows=new Uint32Array(engine.memory.buffer,ptr,128),ctx=contexts[k];
+    ctx.fillStyle='#0e1016';ctx.fillRect(0,0,32,128);
+    ctx.fillStyle='#d7ebff';
+    for(let y=0;y<128;y++)for(let x=0;x<32;x++)if((rows[y]>>>x)&1)ctx.fillRect(x,y,1,1);
+  });
+  for(let h=0;h<2;h++){
+    buttons[h].classList.toggle('active',flash[h]>0);
+    if(flash[h])flash[h]--;
+    count[h]=0;
+  }
+  idle++;
+}
+tick();
+setInterval(tick,50);
+</script>
+</html>

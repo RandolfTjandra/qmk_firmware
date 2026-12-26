@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Camera girl · Night on the pier</title>
+<style>
+  * { box-sizing:border-box }
+  body {
+    margin:0; background:radial-gradient(ellipse at 28% 45%,#1b293b,transparent 54%),#0b1019;
+    color:#e4f0ff; font:16px/1.5 system-ui,sans-serif;
+  }
+  main {
+    max-width:820px; min-height:100svh; margin:auto; padding:32px;
+    display:grid; grid-template-columns:auto 1fr; align-items:center; gap:clamp(40px,8vw,104px);
+  }
+  img { display:block; image-rendering:pixelated }
+  .large {
+    width:176px; max-width:100%; border-radius:8px;
+    box-shadow:0 0 0 1px #415067,0 16px 48px #03070c77;
+  }
+  header { display:flex; align-items:center; justify-content:space-between; gap:14px }
+  h1 { font:normal clamp(36px,5vw,56px)/1.1 Georgia,serif; letter-spacing:-.04em; margin:12px 0 }
+  small, time, a { font:12px/1.6 ui-monospace,monospace; color:#a8ceec }
+  small { text-transform:uppercase; letter-spacing:.09em }
+  figure { margin:0; text-align:center }
+  .native { width:32px; height:128px; margin:auto; overflow:hidden; box-shadow:0 0 0 4px #282a30 }
+  /* The supplied preview has an 8px bezel surrounding a 160 × 640 active area. */
+  .native img { transform-origin:0 0; transform:scale(.2) translate(-8px,-8px) }
+  figcaption { margin-top:12px }
+  p { margin:0; color:#a1afc4 }
+  ol { list-style:none; margin:36px 0 20px; padding:0 }
+  li { display:grid; grid-template-columns:62px 1fr; align-items:baseline;
+       padding:15px 0; border-top:1px solid #a8ceec30; color:#cfd9e9 }
+  a { text-underline-offset:5px }
+  a:hover { color:white }
+  @media (max-width:640px) {
+    main { padding:28px 22px; gap:32px; grid-template-columns:1fr; max-width:440px }
+    .large { margin:auto; width:auto; height:min(68svh,656px) }
+  }
+</style>
+<main>
+  <img class="large" src="camgirl.gif" alt="Through a camcorder, a girl with twin tails walks closer, speaks silently and smiles under a crescent moon.">
+  <section>
+    <header>
+      <div>
+        <small>Right OLED &nbsp; / &nbsp; 1 bit</small>
+        <h1>Camera girl</h1>
+        <p>Night on the pier</p>
+        <p>13 seconds &nbsp;·&nbsp; 20 fps</p>
+      </div>
+      <figure>
+        <div class="native"><img src="camgirl.gif" alt=""></div>
+        <figcaption><small>32 × 128</small></figcaption>
+      </figure>
+    </header>
+    <ol>
+      <li><time>0.0 s</time>She walks down the pier, her twin tails swinging a step behind.</li>
+      <li><time>5.2 s</time>She leans in and mouths a question.</li>
+      <li><time>7.5 s</time>Head tilted, she waits for an answer.</li>
+      <li><time>8.6 s</time>A quick reply turns into a laugh.</li>
+      <li><time>11.1 s</time>The camera follows her gaze to a shooting star, then settles back on the pier.</li>
+    </ol>
+    <a href="sheet.png">View contact sheet ↗</a>
+  </section>
+</main>
+</html>

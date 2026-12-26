@@ -1,0 +1,6 @@
+s=Image.new('1',(15,7))
+d=ImageDraw.Draw(s)
+d.polygon([(0,3),(5,0),(9,0),(14,3),(9,6),(5,6)],1)
+d.rectangle((5,2,9,4),0)
+d.line((7,2,7,4),1)
+art(shuttle=s)

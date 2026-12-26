@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Encore · Unicorne OLED</title>
+<style>
+body{background:#0a0b10;color:#eaf2ff;font:15px system-ui;margin:0;min-height:100vh;display:grid;place-items:center}
+main{display:flex;align-items:center;gap:56px;padding:28px}
+canvas{image-rendering:pixelated;background:#0e1016;border:8px solid #282a30;border-radius:8px}
+#large{height:min(80vh,768px);width:auto}
+section{width:360px}
+small,output,a{font:13px monospace;letter-spacing:.08em;color:#b8bcd2}
+h1{font-size:56px;letter-spacing:-.06em;margin:6px 0 20px}
+header,footer,div{display:flex;align-items:center;justify-content:space-between}
+button{border:1px solid #353542;background:#191a24;color:inherit;font:inherit;border-radius:6px;padding:8px 14px;cursor:pointer}
+button:hover,button.active{color:#11101c;background:#c5b0ff}
+input{width:100%;accent-color:#c5b0ff;margin:22px 0}
+nav{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:26px 0}
+nav button{text-align:left}
+</style>
+<main>
+<canvas id="large" width="192" height="768"></canvas>
+<section>
+<header><article><small>UNICORNE / RIGHT OLED</small><h1>Encore</h1>
+<small>32 × 128 · 1 BIT · 20 FPS</small></article>
+<canvas id="native" width="32" height="128"></canvas></header>
+<nav></nav>
+<div><button id="play">Pause</button><button id="prev">←</button><button id="next">→</button><button id="speed">1×</button><output></output></div>
+<input type="range" min="0" max="159" value="0" aria-label="Frame">
+<footer><a href="encore.gif">OLED GIF</a><a href="native.gif">Native GIF</a><a href="sheet.png">Contact sheet</a></footer>
+</section>
+</main>
+<script>
+const $=s=>document.querySelector(s), atlas=new Image(), slider=$('input')
+const beats=[[0,'Hip sway'],[18,'Hair sweep'],[40,'Flare'],[60,'Deep dip'],[72,'Body roll'],[90,'Side step'],[114,'Overhead'],[137,'Hair whip']]
+let t=0,last=0,playing=true,speed=1
+const views=[...document.querySelectorAll('canvas')].map(c=>c.getContext('2d'))
+function toggle(state){playing=state;$('#play').textContent=playing?'Pause':'Play'}
+function seek(f){t=((f+160)%160)*50;toggle(false)}
+beats.forEach(([f,name])=>{
+  const b=document.createElement('button')
+  b.textContent=name;b.onclick=()=>seek(f);$('nav').append(b)
+})
+function draw(now){
+  if(playing && last)t=(t+(now-last)*speed)%8000
+  last=now
+  const f=Math.floor(t/50)
+  slider.value=f
+  $('output').value=(f/20).toFixed(2)+' / 8s'
+  beats.forEach(([start],i)=>$('nav').children[i].classList.toggle('active',f>=start && f<(beats[i+1]?.[0]??160)))
+  for(const ctx of views){
+    ctx.imageSmoothingEnabled=false
+    ctx.drawImage(atlas,f%16*32,Math.floor(f/16)*128,32,128,0,0,ctx.canvas.width,ctx.canvas.height)
+  }
+  requestAnimationFrame(draw)
+}
+slider.oninput=()=>seek(+slider.value)
+$('#play').onclick=()=>toggle(!playing)
+$('#prev').onclick=()=>seek(Math.floor(t/50)-1)
+$('#next').onclick=()=>seek(Math.floor(t/50)+1)
+$('#speed').onclick=()=>{speed=speed===1?.5:speed===.5?.25:1;$('#speed').textContent=speed+'×'}
+document.onkeydown=e=>{
+  if(e.code==='Space'||e.code==='ArrowLeft'||e.code==='ArrowRight'){
+    e.preventDefault()
+    $(e.code==='Space'?'#play':e.code==='ArrowLeft'?'#prev':'#next').click()
+  }
+}
+atlas.onload=()=>requestAnimationFrame(draw)
+atlas.src='atlas.png'
+</script>

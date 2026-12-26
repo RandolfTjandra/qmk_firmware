@@ -1,0 +1,8 @@
+# Skyscraper: type a tower into the skyline
+
+A tower crane on the roof brings window bays in on its trolley. The load swings a little, then gets lowered into its slot. The building rises floor by floor and the crane climbs with it. At 20 floors the crane sinks away and a crown with an antenna rises. The camera then pulls back smoothly to show your tower as the tallest building in a night skyline, with lit windows, a moon and stars. Start typing again and the tower is demolished: it shakes, sinks into a cloud of dust, the dust drifts off, the camera pushes back in on the empty lot, and a new crane rises.
+
+- **Typing:** each keypress is one window bay (60 bays make a tower). When you type fast, the crane carries up to a whole floor per trip and speeds up so it keeps pace. Keys pressed during the finale count towards the next tower. In the skyline, typing after a 2.5 s hold starts the demolition. The finished skyline stays up until you type again. A window now and then switches on or off, and the antenna light blinks.
+- **At rest:** the screen freezes. If rest arrives in the middle of a step, it jumps to the end of that step: the bays are placed and the crane parks, or the skyline is shown, or the lot is empty with the crane up.
+- **Render:** `render.py ../skyscraper 30000 24000 2000`. This builds a tower, zooms out, demolishes, builds a second tower and rests on the skyline.
+- **Still to improve:** at ground level the crane's jib crosses the nearest neighbour building. The window grid shimmers a bit mid-zoom (the scaling uses whole pixels). At about 90 WPM a tower takes only about 8 s, so it could use 2 keys per bay if that feels too quick.

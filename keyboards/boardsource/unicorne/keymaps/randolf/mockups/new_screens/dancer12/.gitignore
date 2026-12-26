@@ -1,0 +1,6 @@
+*.mp4
+*.bin
+data.js
+__pycache__/
+screens.js
+dance*.h
