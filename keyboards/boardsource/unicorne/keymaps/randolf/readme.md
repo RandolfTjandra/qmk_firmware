@@ -58,9 +58,11 @@ move the layer title with `TOP`, move the icons too.
 `layer_anim.c`: after 5 s without typing on main, the big "1" and "MAIN" take turns
 animating, a random pick each time: number, then title straight after it, then the next
 number 5 s after the title started...
-(`LANIM_START_MS`, `LANIM_SLOT_MS`). Number: 3D tumble, odometer (rolls through 2-5 and
-back), jump + flip, tile wave, 3D printer, rotate 360. Title: wave, retype, departure
-board, letter flip. Nothing runs past 60 s idle (`LANIM_STOP_MS`), so the screen still
+(`LANIM_START_MS`, `LANIM_SLOT_MS`), never the same one twice in a row. Number (12): 3D
+tumble, odometer (rolls through 2-5 and back), jump + flip, tile wave, 3D printer, rotate
+360, liquid, long shadow, old TV, pendulum, shredder, melt (drips off the bottom of the
+screen and back in from the top). Title (8): wave, retype, departure board, letter flip,
+drop, shuffle, marquee, highlight. All on one page: `mockups/layer_more/all.html`. Nothing runs past 60 s idle (`LANIM_STOP_MS`), so the screen still
 times out (about 90 s after your last key). Any key stops it. Digits and letters are
 read from the layer images at boot, so regenerating the layers with `gen_layers.py` keeps
 working as long as the number stays in rows 38-65 and the title in rows 74-80.
@@ -128,7 +130,7 @@ past the name and the normal screens grow in from the horizon.
 
 ### Right screen: idle screens, ID card, glitch
 
-The right screen shows one of 41 **idle screens** (`idle_screens.c`), glitching now and
+The right screen shows one of 55 **idle screens** (`idle_screens.c`, and `screens/` for 42-55), glitching now and
 then. Typing **ran** swaps it to the **ID card** (`randolf_idcard.h`, QR to GitHub) and back.
 
 | # | Screen | | # | Screen |
@@ -153,7 +155,30 @@ then. Typing **ran** swaps it to the **ID card** (`randolf_idcard.h`, QR to GitH
 | 18 | Neon skyline | | 39 | Flock |
 | 19 | Ripple pond | | 40 | Life |
 | 20 | Fireworks | | 41 | VI |
-| 21 | Sand timer | |  |  |
+| 21 | Sand timer | | 42 | Space shooter |
+| 43 | Skyscraper | | 49 | Ramen |
+| 44 | Shishi-odoshi | | 50 | Computer start-up |
+| 45 | Candle | | 51 | Ant farm |
+| 46 | Sleepy cat | | 52 | Knitting |
+| 47 | Heart monitor | | 53 | Aquarium |
+| 48 | Bouncing name tag | | 54 | Pendulum wave |
+| | | | 55 | WANNABE · original (mega) |
+| | | | 56 | WANNABE · balanced (mega) |
+| | | | 57 | How You Like That (mega) |
+
+Screen 55 plays the full dance at 20 fps. A single portrait view pans between dancers and pulls back during crossings. It runs 188 seconds. The [local player](mockups/new_screens/dancer11/player.html) includes chapter jumps.
+
+Screen 56 is the same dance with another camera: it follows whoever dances the most, with quick pans (`dances/wannabe`, made with `tools/dance`).
+
+Screen 57 is How You Like That, made the same way (`dances/how-you-like-that`); the backup dancers are painted out.
+
+In the picker, a dance's big preview links to its camera page and to its versions side by side, both with the original video.
+
+**In time with the song:** when a dance's song plays in Apple Music, the right screen switches to the dance and follows the music, also after pausing or jumping around in the song, and keeps going when nobody is typing. When the music stops, the usual screen comes back; typing "kai" leaves the dance until the song next starts. It needs that song's dance in the build (either WANNABE screen will do for WANNABE) and [qmk-now-playing](https://github.com/RandolfTjandra/qmk-now-playing) running. Songs and their start offsets are in `song_dance.h`. If it looks early or late to you, `qmk-now-playing nudge 100` moves the dance 100 ms earlier (negative = later) without reflashing. Check: `python3 tools/preview/dance_sync.py`.
+
+**Playing to the end:** once a dance is going it plays to its last frame, even if you stop typing. Then it stops there and the screen can switch off, or it starts again if you're typing. If its turn comes up while you're away, it waits for your next key.
+
+**Mega screens** (`IDLE_MEGA` in `idle_screens.h`) take about 1.4 MB each of the 2 MB a build may use, so only one can be on. The picker shows them in a gold section and switches the others off when you pick one; the build stops if two are on.
 
 Screens 19-29 (added 2026-12-01) all react to typing: each key and your typing speed drive
 them, and they hold still when you stop. Their first mockups are in `mockups/reactive/`.
@@ -171,6 +196,21 @@ half whatever screen is up; they reset when the keyboard powers off). Those two 
 still, so they're the ones to switch off if you leave a screen up for days. Mockups are in
 `mockups/more_ideas/`.
 
+Screens 42-54 (added 2026-12-13) each live in their own file, `screens/<name>.c` with the
+scene in `screens/<name>/scene.c`, so their helpers and state can't clash with the older
+screens. They share the canvas and logo with `idle_screens.c` (`idle_cv`, `idle_logo`) and
+small helpers from `screens/kit.h` (the same API as the prototype kit in
+`mockups/new_screens/common/`, so a scene can go from mockup to firmware unchanged). The
+wrapper restarts a scene's clock at 0 each time it comes round. A space shooter where every
+key fires; a skyscraper a crane builds as you type (zoom out to a skyline, demolition,
+rebuild); a shishi-odoshi that typing fills until it tips and clacks; a candle that leans when
+you type and slowly burns down; a sleepy cat that wakes to watch you type; a heart monitor
+whose rate is your WPM (flatlines when you stop, a key shocks it back); ランドルフ bouncing like
+the DVD logo; ramen; an old-PC boot sped up by typing; an ant farm whose tunnels spell
+ランドルフ; knitting a scarf a stitch per key; an aquarium where keys drop food; and a pendulum
+wave. Prototypes, notes and the comparison page are in `mockups/new_screens/`. The ant farm
+(sand lights ~44% of the screen) and the candle (~18%) are the heaviest for burn-in.
+
 **New screens must use whole-number math.** The RP2040 has no FPU, so float maths runs in
 software. The first float versions of terrain and the lanterns crashed the right half, so
 every new screen is integer-only: positions in 1/16 px (Q4), angles 1024 per turn with
@@ -184,7 +224,8 @@ every new screen is integer-only: positions in 1/16 px (Q4), angles 1024 per tur
 - **Which screens are in the rotation, and in what order:** `idle_rotation.h`
   (`idle_screen_on`: `true`/`false` per screen; `idle_order`: the play order, every screen
   listed once, checked by a `_Static_assert`). After boot the keyboard starts on the first
-  screen in `idle_order` that's on. Disabled screens are still built in, just skipped. Easiest way to change it is the
+  screen in `idle_order` that's on. Screens that are off are left out of the firmware (`SCREEN()` in
+  `idle_screens.c`), so they take no space; flash both halves with the same build. Easiest way to change it is the
   screen picker below.
 - **ID card:** only when you type the word **ran** (a whole word, so "range" doesn't
   count; the left half counts them and sends the count with the screen number). It goes
@@ -218,7 +259,8 @@ adding or changing a screen.
     tools/.venv/bin/python tools/screens.py
 
 Opens a page (http://localhost:8765) with every idle screen animating, rendered from the
-real firmware code. Click a screen to switch it on or off. **Shuffle order** mixes up the play order (the card
+real firmware code. Click a picture for the full preview: `tools/preview/live.c`
+runs the real code live, so you can type into it, pause, step and skip ahead (big files show a 5 s clip in the grid). Click the switch under it to turn the screen on or off. **Shuffle order** mixes up the play order (the card
 numbers are the play order) and **Reset order** puts it back. Type a name, click **Build
 firmware**: it writes `idle_rotation.h`, runs `qmk compile`, and saves
 `boardsource_unicorne_randolf_added_<name>.uf2` in the qmk_firmware folder. **Refresh

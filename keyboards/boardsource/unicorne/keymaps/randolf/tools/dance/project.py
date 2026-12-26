@@ -10,7 +10,7 @@ class Project:
         s.name = name; s.dir = DANCES / name; s.work = s.dir / 'work'; s.out = s.dir / 'out'; s.out.mkdir(exist_ok=True)
         s.cfg = c = json.loads((s.dir / 'project.json').read_text()); s.W, s.N = c['width'], c['frames']; s.crop = c.get('stage_crop', [0, 0]); sys.path.insert(0, str(s.dir))
     @property
-    def versions(s): return sorted((p.stem[6:] for p in s.dir.glob('shots_*.py')), key=lambda v: (v != 'first', v))
+    def versions(s): return sorted((p.stem[6:] for p in s.dir.glob('shots_*.py')), key=lambda v: (v != 'first', list(s.cfg.get('labels', {})).index(v) + 1 if v in s.cfg.get('labels', {}) else 0, v))
     def color(s, i):
         x, y = s.crop; return cv.imread(str(s.work / 'stage' / f'{i:04}.jpg'))[y:y + H, x:x + s.W]
     @property

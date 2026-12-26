@@ -1,0 +1,144 @@
+// Runs both halves' real code (two copies of the keymap, each with its own clock) through a song and checks the
+// dance on the right screen stays with the music.  dance_sync <left.dylib> <right.dylib> <ref.dylib>
+#include <dlfcn.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "qmk_stub.h"
+#include "now_playing.h"
+#include "song_dance.h"
+#include "idle_screens.h"
+#include "idle_rotation.h"
+
+typedef struct {
+    uint32_t *now, *last_key;
+    uint8_t  *oled;
+    rpc_fn   *handler, *other;
+    bool     *master;
+    void (*init)(void), (*house)(void), (*render)(uint8_t, const idle_in_t *, uint8_t *), (*recv)(const uint8_t *, uint8_t *, uint32_t);
+    bool (*task)(void), (*key)(uint16_t, keyrecord_t *);
+} half_t;
+static half_t L, R, ref;
+static half_t load(const char *f) {
+    void *h = dlopen(f, RTLD_NOW | RTLD_LOCAL);
+    if (!h) printf("%s\n", dlerror()), exit(1);
+    return (half_t){dlsym(h, "stub_now"), dlsym(h, "stub_last_key"), dlsym(h, "stub_oled"), dlsym(h, "stub_handler"), dlsym(h, "stub_other"), dlsym(h, "stub_master"),
+                    dlsym(h, "keyboard_post_init_user"), dlsym(h, "housekeeping_task_user"), dlsym(h, "idle_render"), dlsym(h, "np_receive"), dlsym(h, "oled_task_user"), dlsym(h, "process_record_user")};
+}
+static int      fails = 0, mega = -1;
+static uint32_t T = 0, next_draw = 0, next_msg = 0, draws = 0;
+static double   song = -1; // ms into the song, what you hear; -1 = not playing
+static uint32_t id;
+static int      followed, first = 0; // first: ms into the song of the dance's first frame
+static void check(bool ok, const char *what) { printf("%s %s\n", ok ? "ok:  " : "FAIL:", what); fails += !ok; }
+static void msg(uint8_t *m) { uint8_t r[32]; L.recv(m, r, *L.now); if (m[0] == NP_POSITION) followed = r[2]; }
+static void position(void) { // measured, then arrives up to 25 ms off
+    uint32_t v = (uint32_t)(song + (rand() % 50) - 25 < 0 ? 0 : song + (rand() % 50) - 25);
+    uint8_t  m[32] = {NP_POSITION, 1};
+    memcpy(m + 2, &v, 4), memcpy(m + 6, &id, 4), msg(m);
+}
+static void stop(void) { uint8_t m[32] = {NP_CLEAR}; song = -1, msg(m); }
+static void type(char c) {
+    keyrecord_t k = {.event = {.key = {1, 1}, .pressed = true}};
+    L.key(c == ' ' ? KC_SPC : KC_A + c - 'a', &k), *L.last_key = *L.now, *R.last_key = *R.now;
+}
+static int shown(int around) { // which dance frame is on the right screen? (its nearest match; -1 = something else)
+    static uint8_t raw[512];
+    for (int d = 0; d < 60; d++)
+        for (int s = -1; s <= 1; s += 2) {
+            int f = around + d * s;
+            if (f < 0 && around >= 0) continue;
+            idle_in_t in = {.t = 50, .song = true, .song_ms = f * 50};
+            ref.render((uint8_t)mega, &in, raw);
+            if (!memcmp(raw, R.oled, 512)) return f;
+        }
+    return -1;
+}
+typedef struct { int frames, seen, worst, late; } stat_t;
+static stat_t run(uint32_t ms, bool helper, bool measure) { // like the keyboard: loop every ms, draw every 50
+    stat_t st = {0};
+    for (uint32_t end = T + ms; T < end; T++) {
+        if (T % 2) (*L.now)++, (*R.now)++; else (*L.now)++, (*R.now)++;
+        if (T % 20000 == 0) (*R.now)++; // the right half's clock runs a little fast
+        if (song >= 0) song += 1;
+        if (helper && song >= 0 && T >= next_msg) position(), next_msg = T + 3000;
+        L.house();
+        if (T >= next_draw) {
+            next_draw = T + 50 + rand() % 4;
+            L.task(), R.task(), draws++;
+            if (measure) {
+                int want = (int)((song - first) / 50), f;
+                st.frames++;
+                if ((f = shown(want)) >= 0) { st.seen++; if (abs(f - want) > st.worst) st.worst = abs(f - want); if (abs(f - want) > 1) st.late++; }
+            }
+        }
+    }
+    return st;
+}
+static void in_time(stat_t s, const char *what) {
+    printf("      %d of %d frames recognised (the rest are under a glitch), at most %d frame(s) off\n", s.seen, s.frames, s.worst);
+    check(s.seen > s.frames * 6 / 10 && s.worst <= 1, what);
+}
+static bool helper_gone = false;
+static bool dancing(void) { int n = 0; for (int i = 0; i < 40; i++) run(50, song >= 0 && !helper_gone, false), n += shown((int)((song < 0 ? 0 : song - first) / 50)) >= 0; return n > 10; }
+// Draws since `draws` was last 0 until the right screen stops moving; -1 = it was still going after 4 more minutes.
+static int until_still(bool typing) {
+    static uint8_t was[512];
+    int same = 0;
+    for (int i = 0; i < 2400; i++) {
+        memcpy(was, R.oled, 512), run(100, false, false);
+        if (typing && i % 10 == 0) type('b');
+        if ((same = memcmp(was, R.oled, 512) ? 0 : same + 1) >= 20) return (int)draws - 2 * same;
+    }
+    return -1;
+}
+
+int main(int c, char **v) {
+    L = load(v[1]), R = load(v[2]), ref = load(v[3]);
+#define PICK(x) if (idle_screen_on[x]) mega = x;
+    IDLE_MEGA(PICK)
+    if (mega < 0) return printf("no mega screen is on\n"), 1;
+    static uint8_t logo[512];
+    void (*ini)(const uint8_t *) = dlsym(dlopen(v[3], RTLD_NOW), "idle_init"); ini(logo);
+    *L.master = true, *R.master = false, *L.now = 1000, *R.now = 777, *L.last_key = 1000, *R.last_key = 777;
+    R.init(), *L.other = *R.handler, L.init();
+    for (unsigned i = sizeof(song_dances) / sizeof(*song_dances); i--;)
+        if (song_dances[i].screens[0] == mega || song_dances[i].screens[1] == mega) id = song_dances[i].id, first = song_dances[i].first_ms;
+    run(12000, false, false);
+    check(!dancing(), "no dance before the song");
+    song = 0, position(), next_msg = T + 700;
+    run(1200, true, false); // the glitch into it
+    in_time(run(150000, true, true), "in time from the start, with nobody typing for 2.5 minutes");
+    check(followed == 1, "the keyboard asks to be kept up to date");
+    song = 100000; position(); run(300, true, false);
+    in_time(run(20000, true, true), "in time after jumping back in the song");
+    song += 170; run(12000, true, false);
+    in_time(run(10000, true, true), "small slips are caught up");
+    stop(), run(1500, false, false);
+    check(!dancing(), "pausing goes back to the usual screen");
+    song = 60000, position(), run(1500, true, false);
+    in_time(run(10000, true, true), "in time when resumed in the middle");
+    type(' '), type('k'), type('a'), type('i'), run(1500, true, false);
+    check(!dancing(), "\"kai\" leaves the dance");
+    run(20000, true, false), check(!dancing(), "and it stays away for the rest of the song");
+    song = 0, position(), run(first + 1500, true, false); // its first frame may be a while into the song
+    in_time(run(5000, true, true), "the song starting again brings it back");
+    id ^= 1, song = 20000, position(), run(1500, true, false);
+    check(!dancing() && !followed, "another song: usual screen");
+    id ^= 1, song = 30000, position(), run(3000, true, false), check(dancing(), "back to the song");
+    helper_gone = true, run(12000, false, false), check(!dancing(), "helper gone for 10 s: usual screen");
+    // without music: "kai" to the dance, then don't touch it
+    stop(), helper_gone = false, run(3000, false, false);
+    int frames = mega == IDLE_LIKETHAT ? 3404 : 3760, at = 0, n = 0;
+    for (; !idle_screen_on[idle_order[at]]; at++) {}
+    for (; idle_order[at] != mega; at = (at + 1) % IDLE_SCREENS) if (idle_screen_on[idle_order[(at + 1) % IDLE_SCREENS]]) n++;
+    for (int i = 0; i < n; i++) type(' '), type('k'), type('a'), type('i'), run(1500, false, false);
+    draws = 0, run(64000, false, false), check(shown((int)draws + 28) >= 0, "no music, nobody typing for a minute: still dancing");
+    n = until_still(false), check(n > frames - 60 && n < frames + 5, "it plays to the end, then stops there");
+    uint8_t end[512]; memcpy(end, R.oled, 512), run(60000, false, false), check(!memcmp(end, R.oled, 512), "and holds still, so the screen can switch off");
+    type('b'), draws = 0, run(3000, false, false), check(shown((int)draws) >= 0, "a key starts it from the top");
+    n = until_still(true), check(n < 0, "it repeats while you type");
+    n = until_still(false), check(n > 0 && shown(frames - 1) == frames - 1, "and stops at the end of that round when you don't");
+    helper_gone = false, id = song_dances[mega == IDLE_LIKETHAT ? 0 : 3].id, song = 30000, position(), run(1500, true, false), check(!dancing(), "a song whose dance isn't switched on: usual screen");
+    printf(fails ? "%d FAILED\n" : "all passed\n", fails);
+    return fails;
+}

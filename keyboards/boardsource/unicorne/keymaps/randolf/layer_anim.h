@@ -25,5 +25,5 @@ void lanim_init(const char *const imgs[5]);
 // Returns true while an animation is playing.
 bool lanim_draw(uint8_t *buf, uint8_t layer, uint32_t idle_ms, uint32_t now);
 
-// For previews: play animation n (0-5 number, 6-9 title) at progress u (0..4096) into buf.
+// For previews: play animation n (0-11 number, 12-19 title) at progress u (0..4096) into buf.
 void lanim_play(uint8_t *buf, int n, int u);

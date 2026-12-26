@@ -16,8 +16,11 @@ typedef struct {
     bool     key;  // a key was pressed since the previous frame
     uint8_t  nkeys; // how many keys since the previous frame
     bool     rest; // idle long enough: the screen MUST hold still (so the OLED can time out)
+    bool     song; // the dance's song is playing: show the frame for song_ms
+    int32_t  song_ms; // how far into the dance the music is
 } in_t;
 static uint32_t cv[H];
+static bool idle_playing; // a dance sets it until its last frame; don't rest while it's set
 static uint32_t logo[H]; // ランドルフ katakana logo (+ Chiikawa face at rows 2..30), upright, loaded by the driver
 static inline void     px(int r, int c) { if (r >= 0 && r < H && c >= 0 && c < W) cv[r] |= 1u << c; }
 static inline void     unpx(int r, int c) { if (r >= 0 && r < H && c >= 0 && c < W) cv[r] &= ~(1u << c); }

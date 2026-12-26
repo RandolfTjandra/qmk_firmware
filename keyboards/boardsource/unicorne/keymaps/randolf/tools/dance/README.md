@@ -11,7 +11,11 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt     # once
 open ../../dances/my-dance/out/camera.html
 ```
 
+`new` copies the video into `dances/my-dance/video/`, so everything about a dance is in one folder.
+
 Works best with a camera that doesn't move, a plain background and the whole body in view. `--crop X,Y,W,H` (video pixels) cuts away ceiling and floor so the dancers fill more of the height.
+
+The pages play the real video and the cutouts. **Music** turns the sound on; it starts off. (`dance.py sound my-dance` adds it to a dance made before this.)
 
 ## Steering the camera
 
@@ -31,10 +35,22 @@ What has worked:
 
 ## Settings
 
-`project.json`: `skin` draws bare skin black with an outline (off = solid silhouettes). `fill_gaps` recovers missed limbs and clothes, but only against a plain light grey wall. `height_range` is how tall a dancer can be on the 400-pixel stage. `compare` adds other `dance.h` files to the comparison page. `fixes_VERSION.json` can hold single corrections: `[{"from": 12, "to": 14, "x": 300, "width": 90}]`. A `touchup.py` with `touch_up(frame, matte)` can repair frames by hand.
+Clothes are white and bare skin is black with an outline. The skin colour is learned from the video, from the dancers' faces, and again every few seconds as the light changes (`skin.py`; delete `work/skin.npy` to learn it again). In `project.json`, `"skin": "warm"` uses fixed colours for ordinary light instead, and `false` gives solid silhouettes. `fill_gaps` recovers missed limbs and clothes, but only against a plain light grey wall. `height_range` is how tall a dancer can be on the 400-pixel stage. `compare` adds other `dance.h` files to the comparison page. `fixes_VERSION.json` can hold single corrections: `[{"from": 12, "to": 14, "x": 300, "width": 90}]`. A `touchup.py` with `touch_up(frame, matte)` can repair frames by hand.
 
-`work/` (pictures and cutouts) and `out/` are made by the tool and not committed; a three-minute video needs about 1.5 GB. `build` needs `work/`.
+`video/` is not committed. `work/` (pictures and cutouts) and `out/` are made by the tool and not committed either; a three-minute video needs about 1.5 GB. `build` needs `work/`.
+
+### Videos whose camera moves, or cuts
+
+- `"track": true` follows each dancer by their joints in every frame, so the marks in `FOLLOW` only have to say who, about once a second. Give group shots a letter and list it in `GROUPS`.
+- `"source_cuts": [1910]` lists the frames where the video itself cuts, so nothing is smoothed across them. `size_window` (such as `[8, 7]`) follows zooming in and out faster, and `follow_window` does the same sideways.
+- `dance.py fill my-dance` cuts out again anyone the first pass missed; it tends to skip someone when there are many people.
+- Extra dancers have to be painted out per video. `dances/how-you-like-that/leads.py` does it by the colour of their tops, and is a starting point.
+- A camera that stays on one member needs to know where that person is all the time. `dances/how-you-like-that/members.py` works that out by their outfits, and `member.py` turns it into a version. `"labels": {"VERSION": "Name"}` in `project.json` names the tabs and sets their order.
+
+## In the screen picker
+
+`"screens": {"IDLE_MYDANCE": "balanced"}` in `project.json` says which version a screen shows. The screen's big preview in `tools/screens.py` then links to these pages, and they link back. The picker serves them, so there's nothing else to start.
 
 ## On the keyboard
 
-`out/dance_VERSION.h` and `scene.c` are what the screen needs. The scene uses whole numbers only and holds still at rest. A minute takes roughly 0.45 MB of flash.
+`out/dance_VERSION.h` and `scene.c` are what the screen needs. The scene uses whole numbers only. It plays to the end once started (`idle_playing` tells the keymap not to rest yet), then stops at rest or starts again. A minute takes roughly 0.45 MB of flash.

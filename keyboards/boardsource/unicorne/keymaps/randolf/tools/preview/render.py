@@ -6,7 +6,7 @@ previews/index.json. Needs Pillow. tools/screens.py calls this; you can also run
     tools/.venv/bin/python tools/preview/render.py            # all screens
     tools/.venv/bin/python tools/preview/render.py IDLE_LAVA  # just one
 """
-import json, re, subprocess, sys
+import json, os, re, subprocess, sys
 from pathlib import Path
 from PIL import Image
 
@@ -20,7 +20,12 @@ RUNS = {'IDLE_CHIIKAWA': (20000, 4000), 'IDLE_REACTIVE': (11000, 8500), 'IDLE_PA
         **{n: (16000, 12500) for n in ('IDLE_POND', 'IDLE_FIREWORKS', 'IDLE_SAND', 'IDLE_WARP', 'IDLE_TAPE', 'IDLE_SEISMO',
                                      'IDLE_SODA', 'IDLE_STORM', 'IDLE_GARDEN', 'IDLE_SNOW')},
         'IDLE_SCRATCH': (40000, 36500),
-        **{n: (20000, 16000) for n in ('IDLE_HEATMAP', 'IDLE_STATS', 'IDLE_FLOCK', 'IDLE_LIFE')}, 'IDLE_VI': (13000, 13000)}
+        **{n: (20000, 16000) for n in ('IDLE_HEATMAP', 'IDLE_STATS', 'IDLE_FLOCK', 'IDLE_LIFE')}, 'IDLE_VI': (13000, 13000),
+        # screens/ (ms, stop typing)
+        'IDLE_SHOOTER': (22000, 17000), 'IDLE_SKYSCRAPER': (30000, 24000), 'IDLE_SHISHI': (24000, 16000), 'IDLE_CANDLE': (20000, 12000),
+        'IDLE_CAT': (20000, 12000), 'IDLE_ECG': (22000, 11000), 'IDLE_BOUNCE': (20000, 14000), 'IDLE_RAMEN': (20000, 15000),
+        'IDLE_BOOT': (16000, 11000), 'IDLE_ANTFARM': (24000, 21000), 'IDLE_KNITTING': (50000, 44000), 'IDLE_AQUARIUM': (20000, 12000),
+        'IDLE_PENDULUM': (34000, 14000), 'IDLE_WANNABE': (24000, 20000), 'IDLE_BALANCED': (24000, 20000), 'IDLE_LIKETHAT': (24000, 20000)}
 
 
 def screens():
@@ -30,7 +35,7 @@ def screens():
 
 def build_harness():
     OUT.mkdir(exist_ok=True)
-    subprocess.run(['cc', '-std=c11', '-O2', '-w', '-I', str(KM), str(KM / 'tools/preview/harness.c'), str(KM / 'idle_screens.c'), '-o', str(BIN)], check=True)
+    subprocess.run(['cc', '-std=c11', '-O2', '-w', '-DIDLE_ALL_SCREENS', '-I', str(KM), str(KM / 'tools/preview/harness.c'), str(KM / 'idle_screens.c'), *map(str, sorted(KM.glob('screens/*.c'))), '-o', str(BIN)], check=True)
 
 
 def to_image(buf):  # right screen: upright (row r, col c) = panel (x = r, y = 31 - c)
@@ -55,17 +60,24 @@ def render(index, name):
     return fn
 
 
+def save_index(name, fn):  # after every screen, so each preview shows up as soon as it's drawn
+    p = OUT / 'index.json'
+    files = json.loads(p.read_text()) if p.exists() else {}
+    files[name] = fn
+    tmp = OUT / f'.index.{os.getpid()}'
+    tmp.write_text(json.dumps(files, indent=1))
+    tmp.replace(p)
+
+
 def main(only=None):
+    global BIN
+    if only: BIN = OUT / '.harness_one'  # its own copy, so one preview can be drawn while all of them are being redrawn
     build_harness()
-    files = {}
     for i, (name, _) in enumerate(screens()):
         if only and name not in only:
             continue
-        files[name] = render(i, name)
+        save_index(name, render(i, name))
         print('rendered', name, flush=True)
-    old = json.loads((OUT / 'index.json').read_text()) if (OUT / 'index.json').exists() else {}
-    old.update(files)
-    (OUT / 'index.json').write_text(json.dumps(old, indent=1))
 
 
 if __name__ == '__main__':

@@ -48,8 +48,27 @@ enum {
     IDLE_FLOCK,    // flock: little birds swirling together; typing startles them
     IDLE_LIFE,     // life: Game of Life; every key drops a glider in
     IDLE_VI,       // VI: a pen traces a big VI round its corners up close, then pulls back to reveal it
+    IDLE_SHOOTER,   // space shooter: every key fires; bugs swoop in loops, a cleared wave flies back in
+    IDLE_SKYSCRAPER, // skyscraper: a crane builds a floor per few keys; zoom out to a night skyline, demolish, rebuild
+    IDLE_SHISHI,    // shishi-odoshi: keys fill the bamboo tube; it tips, pours and clacks back (カン)
+    IDLE_CANDLE,    // candle: the flame flickers, leans when you type, and slowly burns down
+    IDLE_CAT,       // sleepy cat on ランドルフ: wakes to watch you type, yawns and sleeps when you stop
+    IDLE_ECG,       // heart monitor: typing speed is the heart rate; flatlines when you stop, a key shocks it back
+    IDLE_BOUNCE,    // ランドルフ name tag bouncing like the DVD logo; a corner hit celebrates
+    IDLE_RAMEN,     // ramen: steam curls up; typing lifts noodles with the chopsticks
+    IDLE_BOOT,      // old-PC boot screen sped up by typing; a CRT switch-off into the logo
+    IDLE_ANTFARM,   // ant farm: every key digs; the tunnels spell ランドルフ
+    IDLE_KNITTING,  // knitting: a stitch per key; the scarf knits ランドルフ, then hearts
+    IDLE_AQUARIUM,  // aquarium: keys drop food and the fish race to it
+    IDLE_PENDULUM,  // pendulum wave: fourteen pendulums drift into waves and line up again
+    IDLE_WANNABE,   // ITZY WANNABE, continuous pan between dancers
+    IDLE_BALANCED,  // ITZY WANNABE, following whoever dances the most, with quick pans
+    IDLE_LIKETHAT,  // BLACKPINK How You Like That, following whoever dances the most, with quick pans
     IDLE_SCREENS
 };
+
+// Mega screens take most of the flash (about 1.4 MB each), so only one of them can be switched on.
+#define IDLE_MEGA(X) X(IDLE_WANNABE) X(IDLE_BALANCED) X(IDLE_LIKETHAT)
 
 #define IDLE_BUF_SIZE 512 // 128x32 raw OLED buffer
 
@@ -62,6 +81,8 @@ typedef struct {
     uint32_t now;  // a running ms clock (for the stats: time spent typing)
     uint8_t  nkeys;       // keys pressed since the previous frame (for the heatmap and stats),
     const uint8_t *keys;  // each an IDLE_KEY(); 0 if not known
+    bool    song;         // a dance's song is playing: show the frame for song_ms
+    int32_t song_ms;      // how far into the dance the music is (negative: it hasn't started)
 } idle_in_t;
 
 // A key's place on the keyboard as you look at it: half 0 = left, 1 = right; row 0..3 (3 = the
@@ -80,6 +101,9 @@ void idle_resume(uint8_t screen);
 
 // Mix some entropy into the random screens (rain, sakura, pachinko), e.g. the time.
 void idle_seed(uint32_t seed);
+
+// The screen just drawn is in the middle of something it should finish (a dance), so don't rest yet.
+extern bool idle_playing;
 
 // Draw a frame of `screen` into raw (512 bytes, right-screen orientation). Call it every
 // frame (~50 ms) for the screen being shown; some screens keep state between frames.

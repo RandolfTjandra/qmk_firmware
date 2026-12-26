@@ -4,6 +4,7 @@ from multiprocessing import get_context
 import numpy as np
 from mattes import matte
 from project import FPS, ROWS
+import track
 # how far her arms go to each side of her middle, per frame, in stage pixels
 def _one(a):
     i, x, head, low = a; h = low - head; m = matte(P, i)[0][max(0, int(head - .3 * h)):int(low - .5 * h)] > 100; n = m.sum(axis=0); x = int(np.clip(x, 12, P.W - 13)); body = max(n[x - 8:x + 9].max(), 1); out = []
@@ -29,14 +30,15 @@ def reach(P_, x, head, low):
     with get_context("fork").Pool(8) as p: return np.array(p.map(_one, zip(range(len(x)), x, head, low), chunksize=60), float)
 def build(P, v):
     shots = importlib.import_module('shots_' + v); FOLLOW, LENS, LENSES, who = shots.FOLLOW, shots.LENS, shots.LENSES, shots.who; QUICK, ARMS = getattr(shots, 'QUICK', False), getattr(shots, 'ARMS', 0); N, W, masks = P.N, P.W, P.masks
+    hard = P.cfg.get('source_cuts', []); sw, ss = P.cfg.get('size_window', [30, 16])  # frames where the video itself cuts; how slowly her height is followed (quicker if the video's camera moves in and out)
     def runs(f):  # smooth each person's stretch on its own
-        return lambda a, r: np.concatenate([f(p, r) for p in np.split(a, cuts)])
+        return lambda a, r: np.concatenate([f(p, r) for p in np.split(a, sorted({*cuts, *hard}))])
     @runs
     def smooth(a, r): w = np.bartlett(2 * r + 3)[1:-1]; return np.convolve(np.pad(a, r, mode='edge'), w / w.sum(), 'valid')
     @runs
     def median(a, r): return np.median(np.lib.stride_tricks.sliding_window_view(np.pad(a, r, mode='edge'), 2 * r + 1), axis=1)
     t = np.arange(N) / FPS
-    sec, px, ws = zip(*FOLLOW); turn = (np.array(sec[1:]) + sec[:-1]) / 2; person = [ws[np.searchsorted(turn, s, 'right')] for s in t]
+    FOLLOW = [m for m in FOLLOW if m[0] * FPS < N]; sec, px, ws = zip(*FOLLOW); turn = (np.array(sec[1:]) + sec[:-1]) / 2; person = [ws[np.searchsorted(turn, s, 'right')] for s in t]
     # her position: my marks, pulled onto the middle of the body that's really there
     aim = np.empty(N); cuts = []
     for w0 in range(len(sec)):  # marks of the same person join up; a new person is a quick pan
@@ -46,18 +48,30 @@ def build(P, v):
         if w0 + 1 < len(sec) and ws[w0] != ws[w0 + 1] and QUICK: cuts.append((a + b) // 2); u = u >= .5
         elif w0 + 1 < len(sec) and ws[w0] != ws[w0 + 1]: u = np.clip((u - .1) / .9, 0, 1); u = u * u * (3 - 2 * u)
         aim[a:b] = x0 + (x1 - x0) * u
+    torso = np.full(N, np.nan); found = np.zeros(N, bool)
+    if P.cfg.get('track'):  # where she really is in every frame; the marks only say who
+        for a, b in zip([0, *cuts], [*cuts, N]):
+            m = {round(s * FPS): p for s, p, w in FOLLOW if a <= round(s * FPS) < b and w == person[a]}
+            if not m or person[a] in getattr(shots, 'GROUPS', ()): continue
+            got, tall = track.follow(P, m, a, b, hard); ok = ~np.isnan(got); print('tracked %s %.1f-%.1f s: %d%%' % (person[a], a / FPS, b / FPS, 100 * (~np.isnan(tall)).mean()), end='; ')
+            if ok.sum() < 2: continue
+            i = np.arange(a, b); aim[a:b] = np.interp(i, i[ok], got[ok]); ok &= ~np.isnan(tall); torso[a:b] = np.interp(i, i[ok], tall[ok]) if ok.any() else np.nan; found[a:b] = True
+        print()
     x = aim.copy(); top = np.empty(N); low = np.empty(N)
     for i in range(N):
         m = masks[i]; near = abs(np.arange(W) - aim[i])
         ys = np.flatnonzero((m[:, near < 24] > 100).any(axis=1)); a, b = (ys[0], ys[-1]) if len(ys) else (150, 330)
         body = m[int(b - .85 * max(120, b - a)):int(b - .42 * max(120, b - a))].astype(float).sum(axis=0) * np.exp(-(near / 17) ** 2)
-        if body.sum() > 0: x[i] = (body * np.arange(W)).sum() / body.sum()
+        if body.sum() > 0 and not found[i]: x[i] = (body * np.arange(W)).sum() / body.sum()
         col = m[:, max(0, int(x[i]) - 9):int(x[i]) + 10]; r = np.flatnonzero((col > 100).mean(axis=1) > .45); top[i] = r[0] if len(r) else a
         low[i] = b
-    low = smooth(median(low, 12), 10); head = median(top, 7); size = smooth(np.clip(median(low - head, 30), *P.cfg.get('height_range', [150, 300])), 16)
+    low = smooth(median(low, 12), 10); head = median(top, 7); tall = low - head
+    if found.any():  # crouching or lying down, she's still as tall as her torso says (unless the picture cuts her off below)
+        t75 = runs(lambda p, r: np.percentile(np.lib.stride_tricks.sliding_window_view(np.pad(p, r, mode='edge'), 2 * r + 1), 75, axis=1))(np.nan_to_num(torso), 15); tall = np.where(found & (low < 394), np.maximum(tall, 3.1 * t75), tall)
+    size = smooth(np.clip(median(tall, sw), *P.cfg.get('height_range', [150, 300])), ss)
     head = smooth(np.maximum(head, low - size * 1.04), 6)
     ls, ln = zip(*LENS); lens = np.exp(np.interp(t, ls, np.log([LENSES[n] for n in ln])))
-    width = smooth(size * lens, 7); x = smooth(median(x, 4), 7)
+    width = smooth(size * lens, 7); x = smooth(median(x, 4), P.cfg.get('follow_window', 7))
     if ARMS:  # where her arms would be cut off at the sides, ease back until they fit, never past ARMS x her height
         arm = np.sort(np.lib.stride_tricks.sliding_window_view(np.pad(reach(P, x, head, low).max(axis=1), 2, mode='edge'), 5), axis=1)[:, 2]  # ignore one-frame flickers
         need = np.minimum(2 * arm * 1.06 + width / 32, size * ARMS); over = np.maximum(1, need / width)

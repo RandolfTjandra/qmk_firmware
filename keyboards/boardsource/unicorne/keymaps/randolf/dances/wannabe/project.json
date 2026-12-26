@@ -11,9 +11,13 @@
     150,
     300
   ],
-  "skin": true,
+  "skin": "warm",
   "fill_gaps": true,
   "compare": {
     "ChatGPT's": "../../screens/wannabe/dance.h"
+  },
+  "screens": {
+    "IDLE_WANNABE": null,
+    "IDLE_BALANCED": "balanced"
   }
 }

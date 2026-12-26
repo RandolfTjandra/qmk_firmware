@@ -15,19 +15,22 @@
 //   0x03 data   <kind> <offset 2B LE> <n> <n bytes, n <= 27>
 //   0x04 show   (both strips sent: play the card, then the ticker)
 //   0x05 clear  (paused / stopped: back to the WPM graph)
-// Answer to 02-05: <command> <status>, status 0 = ok, 1 = bad message.
+//   0x06 position <playing 0/1> <ms into the song, 4B LE> <song id, 4B LE>
+//                                       id: FNV-1a (32 bit) of "title — artist" in lower case, UTF-8
+// Answer to 02-06: <command> <status>, status 0 = ok, 1 = bad message. 06 also answers in byte 2:
+// 1 = this song has a dance (song_dance.h), so keep the positions coming.
 // Any message counts as a heartbeat; after NP_TIMEOUT_MS without one, the screen goes back
 // to the WPM graph (helper quit, or the keyboard was plugged into another computer).
 //
 // Pure C (no QMK headers) so it can be compiled on a desktop for previews and tests.
 
-#define NP_PROTOCOL 1
+#define NP_PROTOCOL 2
 #define NP_TIMEOUT_MS 10000
 #define NP_MAX_BYTES 3072 // per strip: 1024 columns at up to 24 px tall
 #define NP_CARD_PX_PER_S 40
 #define NP_TICKER_PX_PER_S 20
 
-enum { NP_PING = 0x01, NP_BEGIN, NP_DATA, NP_SHOW, NP_CLEAR };
+enum { NP_PING = 0x01, NP_BEGIN, NP_DATA, NP_SHOW, NP_CLEAR, NP_POSITION };
 enum { NP_CARD = 0, NP_TICKER = 1 };
 enum { NP_OFF, NP_DRAWING_CARD, NP_DRAWING_TICKER }; // what np_draw did
 
@@ -40,6 +43,9 @@ void np_receive(const uint8_t *msg, uint8_t *reply, uint32_t now);
 // Returns NP_OFF (nothing drawn: draw the WPM graph), NP_DRAWING_CARD (the whole screen was
 // replaced) or NP_DRAWING_TICKER (only the graph's area at the top was used).
 uint8_t np_draw(uint8_t *buf, uint32_t now, bool idle);
+
+// The song that's playing and how far into it we are, if the helper has said so.
+bool np_song(uint32_t now, uint32_t *id, uint32_t *ms);
 
 // Play the current track's sweep again from the start (double-tap EX). Does nothing if no
 // track is showing.

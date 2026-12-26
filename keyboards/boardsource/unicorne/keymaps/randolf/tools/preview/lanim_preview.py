@@ -12,8 +12,9 @@ KM = Path(__file__).resolve().parents[2]
 OUT = KM / 'previews'
 BIN = OUT / '.lanim_preview'
 S, ON, OFF, BEZEL = 5, (220, 235, 255), (20, 24, 30), (10, 11, 14)
-NAMES = ['tumble', 'odometer', 'jump', 'tiles', 'printer', 'rotate', 'wave', 'retype', 'flap', 'flip']
-MS = [3200, 2000, 2200, 2000, 3600, 1800, 1700, 2500, 2000, 1800]
+NAMES = ['tumble', 'odometer', 'jump', 'tiles', 'printer', 'rotate', 'liquid', 'shadow', 'tv', 'pendulum', 'shred', 'melt',
+         'wave', 'retype', 'flap', 'flip', 'drop', 'shuffle', 'marquee', 'highlight']
+MS = [3200, 2000, 2200, 2000, 3600, 1800, 3000, 2600, 2400, 3200, 2200, 3600, 1700, 2500, 2000, 1800, 2400, 2400, 1800, 1600]
 
 
 def to_image(buf, caption=''):  # left screen: seated (r, c) = panel (x = 127 - r, y = c)

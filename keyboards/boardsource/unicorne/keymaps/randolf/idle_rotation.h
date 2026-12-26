@@ -1,10 +1,10 @@
 #pragma once
 // Which right-screen idle screens are in the rotation (the half-hourly change, and typing "kai"),
-// and the order they play in. false = still built into the firmware, but skipped.
+// and the order they play in. false = left out of the firmware, so it takes no space.
 // Rewritten by tools/screens.py when you click Build; editing it by hand is fine too.
 // Keep at least one screen on, and list every screen exactly once in idle_order.
 static const bool idle_screen_on[IDLE_SCREENS] = {
-    [IDLE_CHIIKAWA] = true,
+    [IDLE_CHIIKAWA] = false,
     [IDLE_ECHO] = true,
     [IDLE_TRAIN] = true,
     [IDLE_SYNTH] = true,
@@ -16,7 +16,7 @@ static const bool idle_screen_on[IDLE_SCREENS] = {
     [IDLE_DAY] = false,
     [IDLE_SAKURA] = false,
     [IDLE_LAVA] = true,
-    [IDLE_SCOPE] = true,
+    [IDLE_SCOPE] = false,
     [IDLE_PACHINKO] = true,
     [IDLE_WANTED] = true,
     [IDLE_MISSION] = true,
@@ -37,19 +37,38 @@ static const bool idle_screen_on[IDLE_SCREENS] = {
     [IDLE_TERRAIN] = true,
     [IDLE_TORII] = true,
     [IDLE_KAI] = true,
-    [IDLE_LANTERNS] = true,
-    [IDLE_CRANE] = true,
+    [IDLE_LANTERNS] = false,
+    [IDLE_CRANE] = false,
     [IDLE_BALLBOX] = true,
-    [IDLE_HEATMAP] = true,
+    [IDLE_HEATMAP] = false,
     [IDLE_STATS] = true,
     [IDLE_FLOCK] = true,
     [IDLE_LIFE] = true,
     [IDLE_VI] = true,
+    [IDLE_SHOOTER] = true,
+    [IDLE_SKYSCRAPER] = true,
+    [IDLE_SHISHI] = true,
+    [IDLE_CANDLE] = true,
+    [IDLE_CAT] = false,
+    [IDLE_ECG] = true,
+    [IDLE_BOUNCE] = true,
+    [IDLE_RAMEN] = false,
+    [IDLE_BOOT] = false,
+    [IDLE_ANTFARM] = true,
+    [IDLE_KNITTING] = true,
+    [IDLE_AQUARIUM] = true,
+    [IDLE_PENDULUM] = false,
+    [IDLE_WANNABE] = false,
+    [IDLE_BALANCED] = false,
+    [IDLE_LIKETHAT] = true,
 };
 
 // Play order; after boot the keyboard starts on the first one that's switched on.
 static const uint8_t idle_order[] = {
     IDLE_VI,
+    IDLE_WANNABE,
+    IDLE_BALANCED,
+    IDLE_LIKETHAT,
     IDLE_KAI,
     IDLE_DRIVE,
     IDLE_CASSETTE,
@@ -90,5 +109,18 @@ static const uint8_t idle_order[] = {
     IDLE_CRANE,
     IDLE_DAY,
     IDLE_SNOW,
+    IDLE_SHOOTER,
+    IDLE_SKYSCRAPER,
+    IDLE_SHISHI,
+    IDLE_CANDLE,
+    IDLE_CAT,
+    IDLE_ECG,
+    IDLE_BOUNCE,
+    IDLE_RAMEN,
+    IDLE_BOOT,
+    IDLE_ANTFARM,
+    IDLE_KNITTING,
+    IDLE_AQUARIUM,
+    IDLE_PENDULUM,
 };
 _Static_assert(sizeof(idle_order) == IDLE_SCREENS, "idle_order must list every screen once");

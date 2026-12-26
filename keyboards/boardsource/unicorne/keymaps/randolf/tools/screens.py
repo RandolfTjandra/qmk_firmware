@@ -3,23 +3,33 @@
     tools/.venv/bin/python tools/screens.py        (from the keymap folder; opens your browser)
 
 The page shows every idle screen (previews rendered from the real firmware code) with an
-on/off switch. "Shuffle order" mixes up the play order. "Build" writes idle_rotation.h, runs `qmk compile`, and copies the result to
+on/off switch. Click a picture for a big preview; that runs the
+real code live, so you can type into it (tools/preview/live.c). Big files show a short clip in the grid. "Shuffle order" mixes up the play order. "Build" writes idle_rotation.h, runs `qmk compile`, and copies the result to
 boardsource_unicorne_randolf_added_<name>.uf2 in the qmk_firmware folder, ready to flash.
 "Refresh previews" re-renders the GIFs after you change idle_screens.c (needs Pillow + cc).
 
-Disabled screens are still built into the firmware (they're small); they're just skipped by
-the half-hourly change and by typing "kai". The server only listens on localhost.
+A dance screen's big preview links to its camera page and its versions (dances/<name>/out, made by
+tools/dance); project.json's "screens" says which screen is which version. They're served from here too.
+
+Mega screens (gold, in their own section; IDLE_MEGA in idle_screens.h) take most of the flash, so
+switching one on switches the others off.
+
+Screens that are off are left out of the firmware, so they take no space. Flash both halves
+with the same build. The server only listens on localhost.
 """
-import json, re, subprocess, sys, threading, webbrowser
+import json, re, secrets, subprocess, sys, threading, webbrowser
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import unquote
 
 KM = Path(__file__).resolve().parents[1]        # keymap folder
 QMK = KM.parents[4]                              # qmk_firmware (keymaps/unicorne/boardsource/keyboards/..)
 ROTATION = KM / 'idle_rotation.h'
 PREVIEWS = KM / 'previews'
+DANCES = KM / 'dances'
 PORT = 8765
+HEAVY = 600_000                                  # previews bigger than this (bytes) are cut to a 5 s clip in the grid
 TITLES = {'CHIIKAWA': 'Chiikawa', 'ECHO': 'Echo', 'TRAIN': 'Train sign', 'SYNTH': 'Synthwave', 'NEON': 'Neon sign',
           'RAIN': 'Katakana rain', 'HANKO': 'Hanko', 'REACTIVE': 'Typing-reactive', 'CASSETTE': 'Cassette',
           'DAY': "Chiikawa's day", 'SAKURA': 'Sakura fall', 'LAVA': 'Lava lamp', 'SCOPE': 'Oscilloscope',
@@ -27,13 +37,24 @@ TITLES = {'CHIIKAWA': 'Chiikawa', 'ECHO': 'Echo', 'TRAIN': 'Train sign', 'SYNTH'
           'POND': 'Ripple pond', 'FIREWORKS': 'Fireworks', 'SAND': 'Sand timer', 'WARP': 'Warp', 'TAPE': 'Punch tape',
           'SEISMO': 'Seismograph', 'SODA': 'Soda', 'STORM': 'Thunderstorm', 'SCRATCH': 'Scratch card', 'GARDEN': 'Garden', 'SNOW': 'Snow shake', 'BLOCKS': 'ランドルフ in 3D', 'TERRAIN': 'Terrain flyover',
           'TORII': 'Torii tunnel', 'KAI': '開 in 3D', 'LANTERNS': 'Paper lanterns', 'CRANE': 'Origami crane', 'BALLBOX': 'Ball in a box',
-          'HEATMAP': 'Key heatmap', 'STATS': 'Session stats', 'FLOCK': 'Flock', 'LIFE': 'Life', 'VI': 'VI'}
+          'HEATMAP': 'Key heatmap', 'STATS': 'Session stats', 'FLOCK': 'Flock', 'LIFE': 'Life', 'VI': 'VI',
+          'SHOOTER': 'Space shooter', 'SKYSCRAPER': 'Skyscraper', 'SHISHI': 'Shishi-odoshi', 'CANDLE': 'Candle', 'CAT': 'Sleepy cat',
+          'ECG': 'Heart monitor', 'BOUNCE': 'Bouncing name tag', 'RAMEN': 'Ramen', 'BOOT': 'Computer start-up', 'ANTFARM': 'Ant farm',
+          'KNITTING': 'Knitting', 'AQUARIUM': 'Aquarium', 'PENDULUM': 'Pendulum wave', 'WANNABE': 'WANNABE · original',
+          'BALANCED': 'WANNABE · balanced', 'LIKETHAT': 'How You Like That'}
 busy = threading.Lock()
+busy_one = threading.Lock()                      # single previews don't wait for a build or a full refresh
 
 
 def screens():
     """[(enum name, description)] in order, from idle_screens.h."""
     return re.findall(r'^\s+(IDLE_[A-Z]+),\s*//\s*(.*)$', (KM / 'idle_screens.h').read_text(), re.M)
+
+
+def megas():
+    """The screens that are too big to have more than one of."""
+    m = re.search(r'#define IDLE_MEGA\(X\)(.*)', (KM / 'idle_screens.h').read_text())
+    return re.findall(r'X\((IDLE_\w+)\)', m[1]) if m else []
 
 
 def rotation():
@@ -50,9 +71,10 @@ def order():
 
 def write_rotation(on, seq):
     names = [n for n, _ in screens()]
+    big = megas()
     seq = list(dict.fromkeys([n for n in seq if n in names] + names))  # every screen exactly once
     head = ROTATION.read_text().split('static const bool')[0]
-    rows = ''.join(f'    [{name}] = {"true" if on.get(name, True) else "false"},\n' for name in names)
+    rows = ''.join(f'    [{name}] = {"true" if on.get(name, name not in big) else "false"},\n' for name in names)
     ROTATION.write_text(head + 'static const bool idle_screen_on[IDLE_SCREENS] = {\n' + rows + '};\n\n'
                         "// Play order; after boot the keyboard starts on the first one that's switched on.\n"
                         'static const uint8_t idle_order[] = {\n' + ''.join(f'    {n},\n' for n in seq) + '};\n'
@@ -71,23 +93,148 @@ def build(label):
     return {'ok': True, 'uf2': out.name, 'log': '\n'.join(problems[-20:]) or 'Built without warnings.'}
 
 
-def previews():
-    r = subprocess.run([sys.executable, str(KM / 'tools/preview/render.py')], cwd=KM, capture_output=True, text=True)
+def previews(*names):
+    r = subprocess.run([sys.executable, str(KM / 'tools/preview/render.py'), *names], cwd=KM, capture_output=True, text=True)
+    if r.returncode == 0:
+        make_shorts()
     return {'ok': r.returncode == 0, 'log': (r.stdout + r.stderr)[-3000:]}
+
+
+short_lock = threading.Lock()
+
+
+def make_shorts():
+    for s in state():
+        if s.get('heavy'):
+            short(PREVIEWS / s['gif'])
+
+
+def short(f):
+    """A 5-second clip of a long preview, for the grid. Made once, kept in previews/short/."""
+    from PIL import Image
+    out = PREVIEWS / 'short' / f.name
+    fresh = lambda: out.exists() and out.stat().st_mtime >= f.stat().st_mtime
+    if fresh():
+        return out.read_bytes()
+    with short_lock:  # one at a time; whoever waited finds it ready
+        if fresh():
+            return out.read_bytes()
+        im, frames = Image.open(f), []
+        first = max(0, min(im.n_frames // 3, im.n_frames - 100))
+        for k in range(first, min(first + 100, im.n_frames)):
+            im.seek(k)
+            frames.append(im.convert('RGB'))
+        out.parent.mkdir(exist_ok=True)
+        tmp = out.with_name('.new.gif')
+        frames[0].save(tmp, save_all=True, append_images=frames[1:], duration=50, loop=0)
+        tmp.replace(out)
+    return out.read_bytes()
+
+
+# ---- live preview: the real firmware code (tools/preview/live.c), one process per open preview ----
+LIVE = PREVIEWS / '.live'
+LIVE_NAMES = PREVIEWS / '.live_names'            # the screens in it, in order
+live, live_lock, live_build = {}, threading.Lock(), threading.Lock()
+
+
+def build_live(name=None):
+    """Compile it if any of the code is newer. Returns the compiler's complaint, or None."""
+    with live_build:
+        names = [n for n, _ in screens()]
+        src = [KM / 'tools/preview/live.c', KM / 'idle_screens.c', *sorted(KM.glob('screens/*.c'))]
+        newest = max(p.stat().st_mtime for p in [*src, *KM.glob('*.h'), *KM.glob('screens/**/*.h'), *KM.glob('screens/*/*.c')])
+        if LIVE.exists() and LIVE.stat().st_mtime > newest:
+            return None
+        PREVIEWS.mkdir(exist_ok=True)
+        tmp = PREVIEWS / '.live_new'
+        r = subprocess.run(['cc', '-std=c11', '-O2', '-w', '-DIDLE_ALL_SCREENS', '-I', str(KM), *map(str, src), '-o', str(tmp)], capture_output=True, text=True)
+        if r.returncode:  # one broken screen mustn't stop the others: carry on with the last build that worked
+            built = LIVE_NAMES.read_text().split() if LIVE.exists() and LIVE_NAMES.exists() else []
+            return None if name and name in built and built.index(name) == names.index(name) else r.stderr[-2000:]
+        tmp.replace(LIVE)
+        LIVE_NAMES.write_text(' '.join(names))
+
+
+def reacts(name):
+    """Does this screen's code look at your typing?"""
+    code = (KM / 'idle_screens.c').read_text()
+    fn = re.search(rf'SCREEN\({name}, (\w+)\)', code)
+    if not fn:
+        return True
+    m = re.search(rf'^static void {fn[1]}\(.*?^}}', code, re.M | re.S)
+    if m:
+        body = m[0]
+        for helper in set(re.findall(r'(\w+)\(in[,)]', body)):  # what it hands its input to
+            h = re.search(rf'^static \w+ {helper}\(.*?^}}', code, re.M | re.S)
+            body += h[0] if h else ''
+    else:
+        folder = KM / 'screens' / fn[1].replace('idle_scene_', '')
+        body = ''.join(p.read_text() for p in folder.glob('scene.c'))
+    return bool(re.search(r'in->(key|nkeys|keys|wpm|idle)\b|\bks_', body))
+
+
+def live_start(name):
+    log = build_live(name)
+    if log:
+        return {'ok': False, 'log': log}
+    index = [n for n, _ in screens()].index(name)
+    sid = secrets.token_hex(8)
+    p = subprocess.Popen([str(LIVE), str(index), str(secrets.randbelow(10**6))], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    with live_lock:
+        old = [live.pop(k) for k in list(live)[:-3]]  # at most four at a time (other tabs)
+        live[sid] = (p, threading.Lock())
+    for q, _ in old:
+        q.kill()
+    return {'ok': True, 'sid': sid, 'reacts': reacts(name)}
+
+
+def live_step(body):
+    p, lock = live[body['sid']]
+    keys = [int(k) & 255 for k in body.get('keys', [])][:30]
+    n, wpm = max(1, min(int(body.get('n', 1)), 12000)), max(-1, min(int(body.get('auto', 0)), 200))
+    with lock:
+        p.stdin.write((' '.join(map(str, [n, wpm, *keys])) + '\n').encode())
+        p.stdin.flush()
+        return p.stdout.read(520)
+
+
+def live_stop(sid):
+    with live_lock:
+        p = live.pop(sid, None)
+    if p:
+        p[0].kill()
+        p[0].wait()
+
+
+def dances():
+    """{screen: its dance's folder and which camera version it is (None: made some other way)}"""
+    out = {}
+    for f in DANCES.glob('*/project.json'):
+        if (f.parent / 'out/camera.html').exists():
+            out |= {k: {'name': f.parent.name, 'version': v} for k, v in json.loads(f.read_text()).get('screens', {}).items()}
+    return out
+
+
+def preview_info(fn):
+    f = PREVIEWS / fn if fn else None
+    if not f or not f.is_file():
+        return {'gif': None}
+    st = f.stat()
+    return {'gif': fn, 'v': int(st.st_mtime), 'heavy': st.st_size > HEAVY}
 
 
 def state():
     on, files = rotation(), {}
     if (PREVIEWS / 'index.json').exists():
         files = json.loads((PREVIEWS / 'index.json').read_text())
-    desc = dict(screens())
-    return [{'name': n, 'title': TITLES.get(n[5:], n[5:].title()), 'desc': desc[n], 'on': on.get(n, True), 'gif': files.get(n)} for n in order()]
+    desc, big, dance = dict(screens()), megas(), dances()
+    return [{'name': n, 'mega': n in big, 'dance': dance.get(n), 'title': TITLES.get(n[5:], n[5:].title()), 'desc': desc[n], 'on': on.get(n, n not in big), **preview_info(files.get(n))} for n in order()]
 
 
 PAGE = r'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Unicorne screens</title>
 <style>
-:root{--bg:#111316;--panel:#1b1e23;--fg:#e4e6ea;--dim:#8b9099;--on:#5fd38d;--off:#e0606a;--acc:#8ab4ff}
+:root{--bg:#111316;--panel:#1b1e23;--fg:#e4e6ea;--dim:#8b9099;--on:#5fd38d;--off:#e0606a;--acc:#8ab4ff;--gold:#e9b949}
 *{box-sizing:border-box}body{background:var(--bg);color:var(--fg);font:14px/1.4 -apple-system,system-ui,sans-serif;margin:0}
 header{position:sticky;top:0;z-index:2;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);
  border-bottom:1px solid #2a2e35;padding:14px 22px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
@@ -95,74 +242,217 @@ h1{font-size:17px;margin:0 12px 0 0}.count{color:var(--dim)}.sp{flex:1}
 input[type=text]{background:var(--panel);color:var(--fg);border:1px solid #333944;border-radius:7px;padding:7px 10px;width:220px}
 button{background:var(--panel);color:var(--fg);border:1px solid #39404b;border-radius:7px;padding:7px 14px;font-weight:600;cursor:pointer}
 button.primary{background:var(--acc);color:#0b1220;border-color:var(--acc)}button:disabled{opacity:.5;cursor:wait}
-main{padding:22px;display:flex;flex-wrap:wrap;gap:20px}
-.card{width:152px;cursor:pointer;user-select:none}.card img,.card .ph{display:block;width:152px;height:600px;object-fit:contain;border-radius:8px;background:#0d0f12}
+main{padding:22px}.cards{display:flex;flex-wrap:wrap;gap:20px}
+#mega{border:1px solid #6b5520;background:linear-gradient(#e9b94912,#e9b94905);border-radius:14px;padding:16px 18px 18px;margin:0 0 26px;width:fit-content;max-width:100%}
+h2{font-size:15px;margin:0}#mega h2{color:var(--gold)}.sub{color:var(--dim);font-size:13px;margin:2px 0 14px}
+.mega .pic{box-shadow:0 0 0 2px #8a6d28}.mega.on .pic{box-shadow:0 0 0 3px var(--gold),0 0 22px #e9b94955}.mega.on .sw{background:var(--gold)}#zoom.mega{border-color:var(--gold)}#zoom.mega #zc{border-color:#a9842f}
+.card{width:152px;user-select:none}.card .pic{position:relative;display:block;width:152px;padding:0;border:0;border-radius:8px;background:#0d0f12;cursor:zoom-in}
+.card img,.card .ph{display:block;width:152px;height:600px;object-fit:contain;border-radius:8px;background:#0d0f12}
+.tap{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);white-space:nowrap;background:#000c;color:#fff;border-radius:99px;padding:7px 12px;font-size:12px;font-weight:600}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.pic:not(.big) .tap{opacity:0}.pic:hover .tap,.pic:focus-visible .tap{opacity:1}
+dialog{background:var(--panel);color:var(--fg);border:1px solid #39404b;border-radius:12px;padding:16px;max-width:96vw;max-height:96vh;overflow:auto}dialog::backdrop{background:#000b}
+#zin{display:flex;gap:20px;flex-wrap:wrap;justify-content:center}#zc{display:block;height:min(86vh,800px);aspect-ratio:1/4;background:#0d0f12;border-radius:8px;border:6px solid #2a2c31;box-sizing:border-box}
+#zside{width:300px;display:flex;flex-direction:column;gap:12px}#zside .row{margin:0;font-size:16px}#zd,#znote,.lab{color:var(--dim);font-size:12px}#zstat{font-variant-numeric:tabular-nums}
+#zdance a{display:block;color:var(--acc);padding:5px 0}#zdance .lab{margin-top:4px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}.btns button{padding:7px 11px}.btns button[aria-pressed=true]{background:var(--acc);color:#0b1220;border-color:var(--acc)}
+#keys{display:flex;gap:14px;touch-action:manipulation}.half{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;flex:1}
+.half button{padding:0;height:24px;font-size:10px;font-weight:500;border-radius:4px;min-width:0}.half button.hit,.half button:active{background:var(--on);color:#06210f}
+#zside .end{margin-top:auto}[hidden]{display:none!important}
+@media(max-width:620px){#zc{height:50vh}#zside{width:100%}}
 .card .ph{display:grid;place-items:center;color:var(--dim);font-size:12px;text-align:center;padding:10px}
 .card.off img{opacity:.3;filter:grayscale(1)}
-.row{display:flex;align-items:center;gap:8px;margin-top:8px}.t{font-weight:600}.n{color:var(--dim)}
+.row{display:flex;width:100%;align-items:center;gap:8px;margin-top:8px;padding:0;border:0;background:none;text-align:left;font-weight:400;cursor:pointer}.t{font-weight:600}.n{color:var(--dim)}
 .sw{margin-left:auto;width:34px;height:20px;border-radius:10px;background:#3a3f48;position:relative;flex:none;transition:background .15s}
 .sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
 .on .sw{background:var(--on)}.on .sw::after{left:16px}
 .d{color:var(--dim);font-size:12px;margin-top:4px}
-#log{white-space:pre-wrap;font:12px/1.45 ui-monospace,Menlo,monospace;background:var(--panel);border-top:1px solid #2a2e35;padding:12px 22px;margin:0;display:none}
+#toast{position:fixed;inset:auto 20px 20px auto;margin:0;width:min(400px,calc(100vw - 40px));background:#262b33;color:var(--fg);border:1px solid #4a5260;border-left:4px solid var(--acc);border-radius:10px;padding:14px 44px 14px 16px;box-shadow:0 10px 30px #000a}
+#toast.ok{border-left-color:var(--on)}#toast.bad{border-left-color:var(--off)}#tt{font-weight:600;overflow-wrap:anywhere}#tb{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;color:#b6bcc7;max-height:40vh;overflow:auto}#tb:not(:empty){margin-top:6px}
+#tx{position:absolute;top:8px;right:8px;padding:2px 9px;border:0;background:none;font-size:18px;line-height:1.3}
 .ok{color:var(--on)}.bad{color:var(--off)}
 </style>
 <header><h1>Right screen: idle screens</h1><span class="count" id="count"></span><span class="sp"></span>
 <input type="text" id="label" placeholder="name for the .uf2 (optional)">
 <button id="shuf" title="Shuffle the play order">Shuffle order</button><button id="reset" title="Back to the original order">Reset order</button>
 <button id="prev">Refresh previews</button><button class="primary" id="build">Build firmware</button></header>
-<pre id="log"></pre><main id="grid"></main>
+<div id="toast" popover="manual" role="status"><div id="tt"></div><div id="tb"></div><button id="tx" aria-label="Dismiss">×</button></div><main><section id="mega" hidden><h2>Mega screens</h2><div class="sub">These take up most of the keyboard’s space, so only one can be on. Picking one switches the others off. Each starts by itself when its song plays in Apple Music.</div><div class="cards" id="megas"></div></section>
+<h2>Screens</h2><div class="sub">Any number of these can be on.</div><div class="cards" id="grid"></div></main>
+<dialog id="zoom" aria-labelledby="zt"><div id="zin"><canvas id="zc" width="192" height="768" tabindex="0" aria-label="Live preview; type to send it keys"></canvas><div id="zside">
+<div id="zsww"><button class="row" id="zsw" role="switch"><span class="t" id="zt"></span><span class="sw"></span></button></div><div id="zd"></div><div id="zdance" hidden></div>
+<div id="zstat"></div>
+<div class="btns"><button id="zpause">Pause</button><button id="zstep">Next frame</button><button id="zrestart">Restart</button><button id="zskip">Skip 10 s</button></div>
+<div id="ztype"><div class="lab">Type on your keyboard, or tap these keys:</div><div id="keys" style="margin:8px 0 12px"></div>
+<div class="lab" style="margin-bottom:6px">Or type by itself:</div><div class="btns" id="auto"><button data-w="0">Off</button><button data-w="40">Slow</button><button data-w="110">Fast</button></div></div>
+<div id="znote"></div><div class="btns"><button id="zrest">Stop typing for a minute</button></div>
+<div class="btns end"><button id="zre">Redraw grid picture</button><button id="zx">Close</button></div></div></div></dialog>
 <script>
 let S = [], ORIG = [];
 const $ = id => document.getElementById(id);
 function draw() {
-  $('grid').innerHTML = '';
+  $('grid').innerHTML = $('megas').innerHTML = ''; $('mega').hidden = !S.some(s => s.mega);
   S.forEach((s, i) => {
     const c = document.createElement('div');
-    c.className = 'card ' + (s.on ? 'on' : 'off');
-    c.innerHTML = (s.gif ? `<img src="/previews/${s.gif}?v=${Date.now() % 1e6}" alt="">` : '<div class="ph">No preview yet.<br>Click “Refresh previews”.</div>') +
-      `<div class="row"><span class="t"><span class="n">${i + 1}.</span> ${s.title}</span><span class="sw"></span></div><div class="d">${s.desc}</div>`;
-    c.onclick = () => {
-      if (s.on && S.filter(x => x.on).length === 1) return say('Keep at least one screen on.', 'bad');
-      s.on = !s.on; c.className = 'card ' + (s.on ? 'on' : 'off'); count();
-    };
-    $('grid').appendChild(c);
+    s.card = c; face(s);
+    c.innerHTML = `<button class="pic${!s.gif || s.heavy ? ' big' : ''}" aria-label="Preview ${s.title}">` + (!s.gif ? '<span class="ph"></span>' : `<img loading="lazy" src="/${s.heavy ? 'short' : 'previews'}/${s.gif}?v=${s.v}" alt="">`) +
+      `<span class="tap">▶ ${s.gif ? 'Full preview' : 'Click to preview'}</span>` + `</button>` +
+      `<button class="row" role="switch" aria-checked="${s.on}"><span class="t"><span class="n">${i + 1}.</span> ${s.title}</span><span class="sw"></span></button><div class="d">${s.desc}</div>`;
+    c.querySelector('.pic').onclick = () => zoom(s);
+    c.querySelector('.row').onclick = () => toggle(s);
+    $(s.mega ? 'megas' : 'grid').appendChild(c);
   });
   count();
 }
-function count() { const n = S.filter(x => x.on).length; $('count').textContent = `${n} of ${S.length} in the rotation`; }
-function say(t, cls) { $('log').style.display = 'block'; $('log').className = cls || ''; $('log').textContent = t; }
-async function load() { S = await (await fetch('/state')).json(); ORIG = S.map(s => s.name); draw(); }
+function face(s) { s.card.className = 'card ' + (s.on ? 'on' : 'off') + (s.mega ? ' mega' : ''); s.card.querySelector('.row')?.setAttribute('aria-checked', s.on); }
+function toggle(s) {
+  if (s.on && S.filter(x => x.on).length === 1) return say('Keep at least one screen on.', 'bad');
+  s.on = !s.on; face(s);
+  if (s.mega && s.on) S.filter(x => x.mega && x.on && x !== s).forEach(x => { x.on = false; face(x); say(`${s.title} is on\n${x.title} is off now: only one mega screen fits.`); });
+  if (Z === s) zswitch(); count();
+}
+// ---- the big preview: the real firmware code, live ----
+let Z = null, sid = null, run = 0, paused = false, auto = 0, queue = []; // Z: the screen that's open
+const ctx = $('zc').getContext('2d'), sleep = ms => new Promise(r => setTimeout(r, ms));
+const ROWS = [['Tab', 'KeyQ', 'KeyW', 'KeyE', 'KeyR', 'KeyT'], ['CapsLock', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'KeyG'], ['ShiftLeft', 'KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB'], ['', '', '', 'AltLeft', 'MetaLeft', 'Enter'],
+  ['KeyY', 'KeyU', 'KeyI', 'KeyO', 'KeyP', 'Backspace'], ['KeyH', 'KeyJ', 'KeyK', 'KeyL', 'Semicolon', 'Quote'], ['KeyN', 'KeyM', 'Comma', 'Period', 'Slash', 'ShiftRight'], ['Space', 'MetaRight', 'AltRight', '', '', '']];
+const POS = {}, FACE = {Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Space: '␣', Enter: '⏎', Backspace: '⌫'};
+[0, 1].forEach(h => { // the keyboard, as in IDLE_KEY(half, row, col)
+  const el = document.createElement('div'); el.className = 'half'; $('keys').appendChild(el);
+  for (let r = 0; r < 4; r++) ROWS[h * 4 + r].forEach((code, c) => {
+    if (!code) return el.appendChild(document.createElement('span'));
+    const b = document.createElement('button'), k = h << 7 | r << 3 | c; POS[code] = [k, b];
+    b.textContent = FACE[code] || (code.startsWith('Key') ? code[3] : ''); b.tabIndex = -1; b.setAttribute('aria-label', code);
+    b.onpointerdown = () => press(code); el.appendChild(b);
+  });
+});
+function press(code) {
+  const [k, b] = POS[code] || POS.KeyF; queue.push(k); b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 120);
+}
+function paint(d) {
+  ctx.fillStyle = '#121418'; ctx.fillRect(0, 0, 192, 768);
+  for (let r = 0; r < 128; r++) for (let c = 0; c < 32; c++) { const y = 31 - c; ctx.fillStyle = d[(y >> 3) * 128 + r] >> (y & 7) & 1 ? '#d7ebff' : '#1b1e24'; ctx.fillRect(c * 6, r * 6, 5, 5); }
+  const s = (d[512] | d[513] << 8 | d[514] << 16 | d[515] << 24) / 1000;
+  $('zstat').textContent = `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')} · ${d[516]} wpm${d[517] ? ' · holding still' : ''}`;
+}
+let chain = Promise.resolve(); // one request at a time, in order
+function step(n = 1) {
+  const id = sid;
+  return chain = chain.then(async () => {
+    if (!id || id !== sid) return;
+    const keys = queue.splice(0, 30), r = await fetch('/live/step', {method: 'POST', body: JSON.stringify({sid: id, n, auto, keys})});
+    if (id !== sid) return;
+    if (!r.ok) { stop(); $('zstat').textContent = 'The preview stopped. Click Restart.'; return; }
+    paint(new Uint8Array(await r.arrayBuffer()));
+  }).catch(() => { if (id === sid) { stop(); $('zstat').textContent = 'Lost touch with the server. Is it still running?'; } });
+}
+function stop() { run++; if (sid) fetch('/live/stop', {method: 'POST', body: JSON.stringify({sid}), keepalive: true}).catch(() => {}); sid = null; queue = []; }
+function setPaused(p) { paused = p; $('zpause').textContent = p ? 'Play' : 'Pause'; }
+function setAuto(w) { auto = w; $('auto').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.w === w)); }
+async function start(s) {
+  stop(); setPaused(false); const me = run; $('zstat').textContent = 'Starting…'; ctx.clearRect(0, 0, 192, 768);
+  let r; try { r = await (await fetch('/live/start', {method: 'POST', body: JSON.stringify({name: s.name})})).json(); } catch (e) { r = {ok: false, log: String(e)}; }
+  if (me !== run) { if (r.sid) fetch('/live/stop', {method: 'POST', body: JSON.stringify({sid: r.sid})}); return; }
+  if (!r.ok) { $('zstat').textContent = 'Couldn’t start it: ' + r.log; return; }
+  sid = r.sid; $('ztype').hidden = $('zrest').hidden = !r.reacts; $('znote').textContent = r.reacts ? '' : 'This one plays by itself; typing doesn’t change it.';
+  if (!r.reacts) setAuto(-1); // stay awake, or it would hold still after a minute without typing
+  for (let next = performance.now(); me === run;) {
+    if (!paused) await step();
+    next = Math.max(next + 50, performance.now()); await sleep(next - performance.now());
+  }
+}
+function zswitch() { $('zoom').className = Z.mega ? 'mega' : ''; $('zsww').className = Z.on ? 'on' : 'off'; $('zsw').setAttribute('aria-checked', Z.on); }
+function zoom(s) {
+  Z = s; $('zt').textContent = s.title; $('zd').textContent = s.desc; $('znote').textContent = ''; $('ztype').hidden = $('zrest').hidden = true;
+  $('zdance').hidden = !s.dance;
+  if (s.dance) {
+    const at = '/dance/' + encodeURIComponent(s.dance.name) + '/', v = s.dance.version;
+    $('zdance').innerHTML = (v ? `<a href="${at}camera.html?video#${encodeURIComponent(v)}">See how the camera follows the original video</a>` : '') +
+      `<a href="${at}compare.html#${s.name}">Compare the versions next to the original video</a>` + (v ? '' : '<div class="lab">There’s no camera path for this one: it wasn’t made with the dance tool.</div>');
+  }
+  history.replaceState(0, '', '#' + s.name); // so Back, and the pages' own way back, open it again
+  zswitch(); setAuto(0); $('zoom').showModal(); $('zc').focus(); start(s);
+  if (!s.gif) redraw(s);
+}
+async function redraw(s) { // the picture in the grid: just this one, even while all of them are being refreshed
+  $('zre').disabled = true; $('zre').textContent = 'Drawing grid picture…';
+  let r; try { r = await (await fetch('/preview', {method: 'POST', body: JSON.stringify({name: s.name})})).json(); } catch (e) { r = {ok: false}; }
+  $('zre').disabled = false; $('zre').textContent = r.ok ? 'Redraw grid picture' : 'Couldn’t draw it; try again';
+  if (r.ok) { s.gif = r.screen.gif; s.v = r.screen.v; s.heavy = r.screen.heavy; draw(); }
+}
+$('zsw').onclick = () => toggle(Z); $('zre').onclick = () => redraw(Z); $('zx').onclick = () => $('zoom').close();
+$('zpause').onclick = () => setPaused(!paused); $('zstep').onclick = () => { setPaused(true); step(); }; $('zrestart').onclick = () => start(Z);
+$('zskip').onclick = () => step(200); $('zrest').onclick = () => { setAuto(0); step(1220); };
+$('auto').onclick = e => { if (e.target.dataset.w) setAuto(+e.target.dataset.w); };
+$('zoom').onclick = e => { if (e.target === $('zoom')) $('zoom').close(); else if (e.detail && $('zoom').open) $('zc').focus({preventScroll: true}); }; // after a mouse click, typing goes to the screen again
+$('zoom').onkeydown = e => {
+  if (e.key === 'Escape' || e.key === 'Tab' || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return; // these work the button
+  e.preventDefault(); if (!e.repeat && !$('ztype').hidden) press(e.code);
+};
+$('zoom').onclose = () => { if ($('zoom').open) return; stop(); history.replaceState(0, '', '/'); // (already open again on another screen)
+  Z = null; };
+addEventListener('pagehide', stop); addEventListener('pageshow', e => { if (e.persisted && Z) start(Z); });
+// switches and order you've changed but not built yet survive a visit to a dance's pages
+let SAVED = '';
+const picks = () => JSON.stringify(S.map(s => [s.name, s.on]));
+function keep() { sessionStorage.draft = JSON.stringify([SAVED, picks()]); }
+function count() { keep(); const n = S.filter(x => x.on).length; $('count').textContent = `${n} of ${S.length} in the rotation`; }
+let tick = 0;
+function say(t, cls, stay) { // a toast: first line is the title; it goes away by itself unless it should stay
+  const [title, ...rest] = t.split('\n'); clearTimeout(tick);
+  $('tt').textContent = title; $('tb').textContent = rest.join('\n').trim(); $('toast').className = cls || '';
+  $('toast').hidePopover(); $('toast').showPopover(); // again, so it's above a preview that has opened since
+  if (!stay) tick = setTimeout(() => $('toast').hidePopover(), 6000);
+}
+$('tx').onclick = () => $('toast').hidePopover();
+async function load() {
+  S = await (await fetch('/state')).json(); ORIG = S.map(s => s.name); SAVED = picks();
+  try {
+    const [was, now] = JSON.parse(sessionStorage.draft);
+    if (was === SAVED) S = JSON.parse(now).map(([n, on]) => Object.assign(S.find(s => s.name === n), {on}));
+  } catch (e) {} // nothing kept
+  draw();
+}
 const BASE = %s;
 $('shuf').onclick = () => {
   for (let i = S.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [S[i], S[j]] = [S[j], S[i]]; }
-  draw(); say('New order (the numbers are the play order). Click “Build firmware” to use it.');
+  draw(); say('New order\nThe numbers are the play order. Click “Build firmware” to use it.');
 };
-$('reset').onclick = () => { S.sort((a, b) => BASE.indexOf(a.name) - BASE.indexOf(b.name)); draw(); say('Original order. Click “Build firmware” to use it.'); };
+$('reset').onclick = () => { S.sort((a, b) => BASE.indexOf(a.name) - BASE.indexOf(b.name)); draw(); say('Original order\nClick “Build firmware” to use it.'); };
 async function post(path, body) {
   const btns = ['build', 'prev', 'shuf', 'reset'].map($); btns.forEach(b => b.disabled = true);
   try { return await (await fetch(path, {method: 'POST', body: JSON.stringify(body || {})})).json(); }
+  catch (e) { return {ok: false, log: 'Lost touch with the server. Is it still running?'}; }
   finally { btns.forEach(b => b.disabled = false); }
 }
 $('build').onclick = async () => {
-  say('Building… (about a minute)');
+  say('Building the firmware…\nAbout a minute. You can keep looking around.', '', true);
   const r = await post('/build', {on: Object.fromEntries(S.map(s => [s.name, s.on])), order: S.map(s => s.name), label: $('label').value});
-  say(r.ok ? `Built ${r.uf2}\nFlash it to both halves (double-tap reset, drag onto the drive).\n\n${r.log}` : 'Build failed:\n\n' + r.log, r.ok ? 'ok' : 'bad');
+  if (r.ok) { SAVED = picks(); keep(); }
+  say(r.ok ? `Firmware built\n${r.uf2}\n\nFlash it to both halves (double-tap reset, drag onto the drive).\n\n${r.log}` : 'Build failed\n' + r.log, r.ok ? 'ok' : 'bad', true);
 };
-$('prev').onclick = async () => { say('Rendering previews from the firmware code… (a minute or two)'); const r = await post('/previews'); say(r.ok ? 'Previews updated.' : 'Preview render failed:\n\n' + r.log, r.ok ? 'ok' : 'bad'); load(); };
-load();
+$('prev').onclick = async () => { say('Redrawing all the previews…\nThis takes several minutes. Clicking a picture still works.', '', true); const r = await post('/previews'); say(r.ok ? 'Previews updated' : 'Redrawing the previews failed\n' + r.log, r.ok ? 'ok' : 'bad', true); load(); };
+load().then(() => { const s = S.find(s => '#' + s.name === location.hash); if (s && !Z) zoom(s); });
 </script></html>'''
 
 
 class Handler(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'  # keep the connection open: a live preview asks for 20 frames a second
+
+    def handle(self):
+        try:
+            super().handle()
+        except ConnectionError:  # the page was closed or reloaded
+            pass
+
     def log_message(self, format, *args):  # keep the terminal quiet
         pass
 
-    def send(self, body, ctype='application/json', code=200):
+    def send(self, body, ctype='application/json', code=200, cache='no-store'):
         data = body if isinstance(body, bytes) else body.encode()
         self.send_response(code)
         self.send_header('Content-Type', ctype)
-        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Cache-Control', cache)
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
         self.wfile.write(data)
@@ -173,22 +463,73 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(PAGE.replace('%s', json.dumps([n for n, _ in screens()]), 1), 'text/html; charset=utf-8')
         if path == '/state':
             return self.send(json.dumps(state()))
-        if path.startswith('/previews/'):
-            f = (PREVIEWS / path[len('/previews/'):]).resolve()
+        if path.startswith(('/previews/', '/short/')):
+            f = (PREVIEWS / path.split('/', 2)[2]).resolve()
             if f.parent == PREVIEWS.resolve() and f.is_file() and f.suffix == '.gif':
-                return self.send(f.read_bytes(), 'image/gif')
+                keep = 'max-age=86400' if '?v=' in self.path else 'no-store'  # v changes when the preview does
+                return self.send(short(f) if path.startswith('/short/') else f.read_bytes(), 'image/gif', cache=keep)
+        if path.startswith('/dance/'):
+            return self.dance(path)
         self.send('{"error": "not found"}', code=404)
+
+    def dance(self, path):  # /dance/<name>/<file>: what tools/dance made, videos in pieces so the page can jump around in them
+        kinds = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mp4': 'video/mp4'}
+        f = (DANCES / '/out/'.join(unquote(path[7:]).split('/', 1))).resolve()
+        if f.parent.name != 'out' or f.parents[2] != DANCES.resolve() or f.suffix not in kinds or not f.is_file():
+            return self.send('{"error": "not found"}', code=404)
+        size = f.stat().st_size
+        m = re.fullmatch(r'bytes=(\d*)-(\d*)', self.headers.get('Range') or '')
+        a, b = 0, size - 1
+        if m and m[1]:
+            a, b = int(m[1]), min(int(m[2] or b), b)
+        elif m and m[2]:
+            a = max(0, size - int(m[2]))
+        if a > b:
+            self.send_response(416)
+            self.send_header('Content-Range', f'bytes */{size}')
+            self.send_header('Content-Length', '0')
+            return self.end_headers()
+        self.send_response(206 if m else 200)
+        self.send_header('Content-Type', kinds[f.suffix])
+        self.send_header('Cache-Control', 'no-cache')
+        self.send_header('Accept-Ranges', 'bytes')
+        if m:
+            self.send_header('Content-Range', f'bytes {a}-{b}/{size}')
+        self.send_header('Content-Length', str(b - a + 1))
+        self.end_headers()
+        with f.open('rb') as h:
+            h.seek(a)
+            while a <= b and (part := h.read(min(1 << 18, b - a + 1))):
+                self.wfile.write(part)
+                a += len(part)
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
-        if not busy.acquire(blocking=False):
+        if self.path.startswith('/live/'):
+            return self.live(body)
+        lock = busy_one if self.path == '/preview' else busy
+        if not lock.acquire(blocking=False):
             return self.send(json.dumps({'ok': False, 'log': 'Already working on something; try again in a moment.'}))
         try:
             self.route(body)
         except Exception as e:  # report it on the page instead of dropping the request
             self.send(json.dumps({'ok': False, 'log': f'{type(e).__name__}: {e}'}))
         finally:
-            busy.release()
+            lock.release()
+
+    def live(self, body):
+        try:
+            if self.path == '/live/step':
+                data = live_step(body)
+                return self.send(data, 'application/octet-stream') if len(data) == 520 else self.send('{"error": "stopped"}', code=410)
+            if self.path == '/live/start' and body.get('name') in dict(screens()):
+                return self.send(json.dumps(live_start(body['name'])))
+            if self.path == '/live/stop':
+                live_stop(body.get('sid'))
+                return self.send('{"ok": true}')
+        except (KeyError, OSError, ValueError, TypeError):  # closed, or replaced by newer ones
+            return self.send('{"error": "stopped"}', code=410)
+        self.send('{"error": "not found"}', code=404)
 
     def route(self, body):
         if True:
@@ -196,8 +537,15 @@ class Handler(BaseHTTPRequestHandler):
                 on = {k: bool(v) for k, v in body.get('on', {}).items()}
                 if not any(on.values()):
                     return self.send(json.dumps({'ok': False, 'log': 'Keep at least one screen on.'}))
+                if sum(on.get(n, False) for n in megas()) > 1:
+                    return self.send(json.dumps({'ok': False, 'log': 'Only one mega screen fits at a time. Switch the others off.'}))
                 write_rotation(on, body.get('order') or order())
                 return self.send(json.dumps(build(body.get('label', ''))))
+            if self.path == '/preview':  # just one
+                name = body.get('name')
+                if name not in dict(screens()):
+                    return self.send(json.dumps({'ok': False, 'log': 'No such screen.'}))
+                return self.send(json.dumps({**previews(name), 'screen': next(s for s in state() if s['name'] == name)}))
             if self.path == '/previews':
                 return self.send(json.dumps(previews()))
             self.send('{"error": "not found"}', code=404)
@@ -206,5 +554,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == '__main__':
     if '--no-browser' not in sys.argv:
         threading.Timer(0.6, webbrowser.open, [f'http://localhost:{PORT}/']).start()
+    for job in (build_live, make_shorts):  # get these ready, so the page is quick
+        threading.Thread(target=job, daemon=True).start()
     print(f'Unicorne screens: http://localhost:{PORT}/  (Ctrl-C to stop)')
     ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()

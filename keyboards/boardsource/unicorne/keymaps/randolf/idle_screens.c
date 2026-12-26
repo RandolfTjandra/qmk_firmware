@@ -13,8 +13,10 @@
 #define H 128
 #define FRAME_MS 50
 
-static uint32_t cv[H];   // the canvas
-static uint32_t logo[H]; // the katakana logo, upright (face in rows 0..32, ランドルフ below)
+uint32_t idle_cv[H];   // the canvas (shared with the screens in screens/)
+uint32_t idle_logo[H]; // the katakana logo, upright (face in rows 0..32, ランドルフ below)
+#define cv idle_cv
+#define logo idle_logo
 
 // ---------------------------------------------------------------- canvas helpers
 
@@ -2730,50 +2732,105 @@ static void screen_vi(const idle_in_t *in) {
     }
 }
 
+void idle_scene_shooter(const idle_in_t *in); // screens/shooter.c
+void idle_scene_skyscraper(const idle_in_t *in); // screens/skyscraper.c
+void idle_scene_shishiodoshi(const idle_in_t *in); // screens/shishiodoshi.c
+void idle_scene_candle(const idle_in_t *in); // screens/candle.c
+void idle_scene_cat(const idle_in_t *in); // screens/cat.c
+void idle_scene_ecg(const idle_in_t *in); // screens/ecg.c
+void idle_scene_bounce(const idle_in_t *in); // screens/bounce.c
+void idle_scene_ramen(const idle_in_t *in); // screens/ramen.c
+void idle_scene_boot(const idle_in_t *in); // screens/boot.c
+void idle_scene_antfarm(const idle_in_t *in); // screens/antfarm.c
+void idle_scene_knitting(const idle_in_t *in); // screens/knitting.c
+void idle_scene_aquarium(const idle_in_t *in); // screens/aquarium.c
+void idle_scene_wannabe(const idle_in_t *in); // screens/wannabe.c
+void idle_scene_balanced(const idle_in_t *in); // screens/balanced.c
+void idle_scene_likethat(const idle_in_t *in); // screens/likethat.c
+void idle_scene_pendulum(const idle_in_t *in); // screens/pendulum.c
+
+// Screens switched off in idle_rotation.h are left out of the firmware: the switches are constants, so the
+// compiler drops the call, and with it the screen's code and pictures. The desktop previews build them all.
+#ifdef IDLE_ALL_SCREENS
+#    define BUILT_IN(id) true
+#else
+#    include "idle_rotation.h"
+#    define BUILT_IN(id) idle_screen_on[id]
+#    define PLUS_ON(id) +idle_screen_on[id]
+void two_mega_screens(void) __attribute__((error("only one mega screen fits (IDLE_MEGA in idle_screens.h): switch the others off in idle_rotation.h")));
+#endif
+#define SCREEN(id, draw) \
+    case id: \
+        if (BUILT_IN(id)) draw(in); \
+        break
+
+bool idle_playing = false;
+
 void idle_render(uint8_t screen, const idle_in_t *in, uint8_t *raw) {
+#ifndef IDLE_ALL_SCREENS
+    if (0 IDLE_MEGA(PLUS_ON) > 1) two_mega_screens(); // stops the build
+#endif
+    idle_playing = false; // unless the screen says so
     keystats_track(in); // every frame, whichever screen is up
+    memset(cv, 0, sizeof(cv)); // stays blank if the screen isn't built in
     switch (screen) {
-        case IDLE_ECHO: screen_echo(in); break;
-        case IDLE_TRAIN: screen_train(in); break;
-        case IDLE_SYNTH: screen_synth(in); break;
-        case IDLE_NEON: screen_neon(in); break;
-        case IDLE_RAIN: screen_rain(in); break;
-        case IDLE_HANKO: screen_hanko(in); break;
-        case IDLE_REACTIVE: screen_reactive(in); break;
-        case IDLE_CASSETTE: screen_cassette(in); break;
-        case IDLE_DAY: screen_day(in); break;
-        case IDLE_SAKURA: screen_sakura(in); break;
-        case IDLE_LAVA: screen_lava(in); break;
-        case IDLE_SCOPE: screen_scope(in); break;
-        case IDLE_PACHINKO: screen_pachinko(in); break;
-        case IDLE_WANTED: screen_wanted(in); break;
-        case IDLE_MISSION: screen_mission(in); break;
-        case IDLE_DRIVE: screen_drive(in); break;
-        case IDLE_SKYLINE: screen_skyline(in); break;
-        case IDLE_POND: screen_pond(in); break;
-        case IDLE_FIREWORKS: screen_fireworks(in); break;
-        case IDLE_SAND: screen_sand(in); break;
-        case IDLE_WARP: screen_warp(in); break;
-        case IDLE_TAPE: screen_tape(in); break;
-        case IDLE_SEISMO: screen_seismo(in); break;
-        case IDLE_SODA: screen_soda(in); break;
-        case IDLE_STORM: screen_storm(in); break;
-        case IDLE_SCRATCH: screen_scratch(in); break;
-        case IDLE_GARDEN: screen_garden(in); break;
-        case IDLE_SNOW: screen_snow(in); break;
-        case IDLE_BLOCKS: screen_kana3d(in); break;
-        case IDLE_TERRAIN: screen_terrain(in); break;
-        case IDLE_TORII: screen_torii(in); break;
-        case IDLE_KAI: screen_kai3d(in); break;
-        case IDLE_LANTERNS: screen_lanterns(in); break;
-        case IDLE_CRANE: screen_crane(in); break;
-        case IDLE_BALLBOX: screen_ballbox(in); break;
-        case IDLE_HEATMAP: screen_heatmap(in); break;
-        case IDLE_STATS: screen_stats(in); break;
-        case IDLE_FLOCK: screen_flock(in); break;
-        case IDLE_LIFE: screen_life(in); break;
-        case IDLE_VI: screen_vi(in); break;
-        default: screen_chiikawa(in); break;
+        SCREEN(IDLE_ECHO, screen_echo);
+        SCREEN(IDLE_TRAIN, screen_train);
+        SCREEN(IDLE_SYNTH, screen_synth);
+        SCREEN(IDLE_NEON, screen_neon);
+        SCREEN(IDLE_RAIN, screen_rain);
+        SCREEN(IDLE_HANKO, screen_hanko);
+        SCREEN(IDLE_REACTIVE, screen_reactive);
+        SCREEN(IDLE_CASSETTE, screen_cassette);
+        SCREEN(IDLE_DAY, screen_day);
+        SCREEN(IDLE_SAKURA, screen_sakura);
+        SCREEN(IDLE_LAVA, screen_lava);
+        SCREEN(IDLE_SCOPE, screen_scope);
+        SCREEN(IDLE_PACHINKO, screen_pachinko);
+        SCREEN(IDLE_WANTED, screen_wanted);
+        SCREEN(IDLE_MISSION, screen_mission);
+        SCREEN(IDLE_DRIVE, screen_drive);
+        SCREEN(IDLE_SKYLINE, screen_skyline);
+        SCREEN(IDLE_POND, screen_pond);
+        SCREEN(IDLE_FIREWORKS, screen_fireworks);
+        SCREEN(IDLE_SAND, screen_sand);
+        SCREEN(IDLE_WARP, screen_warp);
+        SCREEN(IDLE_TAPE, screen_tape);
+        SCREEN(IDLE_SEISMO, screen_seismo);
+        SCREEN(IDLE_SODA, screen_soda);
+        SCREEN(IDLE_STORM, screen_storm);
+        SCREEN(IDLE_SCRATCH, screen_scratch);
+        SCREEN(IDLE_GARDEN, screen_garden);
+        SCREEN(IDLE_SNOW, screen_snow);
+        SCREEN(IDLE_BLOCKS, screen_kana3d);
+        SCREEN(IDLE_TERRAIN, screen_terrain);
+        SCREEN(IDLE_TORII, screen_torii);
+        SCREEN(IDLE_KAI, screen_kai3d);
+        SCREEN(IDLE_LANTERNS, screen_lanterns);
+        SCREEN(IDLE_CRANE, screen_crane);
+        SCREEN(IDLE_BALLBOX, screen_ballbox);
+        SCREEN(IDLE_HEATMAP, screen_heatmap);
+        SCREEN(IDLE_STATS, screen_stats);
+        SCREEN(IDLE_FLOCK, screen_flock);
+        SCREEN(IDLE_LIFE, screen_life);
+        SCREEN(IDLE_VI, screen_vi);
+        SCREEN(IDLE_SHOOTER, idle_scene_shooter);
+        SCREEN(IDLE_SKYSCRAPER, idle_scene_skyscraper);
+        SCREEN(IDLE_SHISHI, idle_scene_shishiodoshi);
+        SCREEN(IDLE_CANDLE, idle_scene_candle);
+        SCREEN(IDLE_CAT, idle_scene_cat);
+        SCREEN(IDLE_ECG, idle_scene_ecg);
+        SCREEN(IDLE_BOUNCE, idle_scene_bounce);
+        SCREEN(IDLE_RAMEN, idle_scene_ramen);
+        SCREEN(IDLE_BOOT, idle_scene_boot);
+        SCREEN(IDLE_ANTFARM, idle_scene_antfarm);
+        SCREEN(IDLE_KNITTING, idle_scene_knitting);
+        SCREEN(IDLE_AQUARIUM, idle_scene_aquarium);
+        SCREEN(IDLE_WANNABE, idle_scene_wannabe);
+        SCREEN(IDLE_BALANCED, idle_scene_balanced);
+        SCREEN(IDLE_LIKETHAT, idle_scene_likethat);
+        SCREEN(IDLE_PENDULUM, idle_scene_pendulum);
+        SCREEN(IDLE_CHIIKAWA, screen_chiikawa);
     }
     memset(raw, 0, IDLE_BUF_SIZE);
     for (int r = 0; r < H; r++) {

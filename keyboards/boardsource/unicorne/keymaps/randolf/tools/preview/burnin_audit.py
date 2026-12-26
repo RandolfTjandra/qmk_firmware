@@ -25,8 +25,8 @@ def enabled():
 
 def run():
     BIN.parent.mkdir(exist_ok=True)
-    subprocess.run(['cc', '-std=c11', '-O2', '-w', '-I', str(KM / 'tools/preview/stub'), '-I', str(KM), '-I', str(KM.parents[2]),
-                    str(KM / 'tools/preview/burnin_audit.c'), str(KM / 'idle_screens.c'), str(KM / 'wpm_graph.c'),
+    subprocess.run(['cc', '-std=c11', '-O2', '-w', '-DIDLE_ALL_SCREENS', '-I', str(KM / 'tools/preview/stub'), '-I', str(KM), '-I', str(KM.parents[2]),
+                    str(KM / 'tools/preview/burnin_audit.c'), str(KM / 'idle_screens.c'), *map(str, sorted(KM.glob('screens/*.c'))), str(KM / 'wpm_graph.c'),
                     '-o', str(BIN)], check=True)
     raw = subprocess.run([str(BIN)], capture_output=True, check=True).stdout
     out, rec, scr = [], 32 + 8192, names()

@@ -1,5 +1,6 @@
 // Now playing on the left screen. See now_playing.h for the protocol.
 #include "now_playing.h"
+#include "song_dance.h"
 #include <string.h>
 
 typedef struct {
@@ -17,6 +18,11 @@ static uint32_t   last_msg     = 0; // heartbeat
 static bool       heard        = false;
 static uint32_t   ticker_ms    = 0; // ticker clock; stops while you're idle
 static uint32_t   last_draw    = 0;
+static bool       song_on      = false; // the helper has said where in the song we are
+static uint32_t   song_id      = 0;
+static uint32_t   song_zero    = 0; // when the song was at 0:00, on our clock
+
+static uint32_t u32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
 void np_receive(const uint8_t *msg, uint8_t *reply, uint32_t now) {
     memset(reply, 0, 32);
@@ -49,10 +55,25 @@ void np_receive(const uint8_t *msg, uint8_t *reply, uint32_t now) {
             ready = card_pending = true, card_on = false, ticker_ms = 0;
             return;
         case NP_CLEAR:
-            ready = card_on = card_pending = false;
+            ready = card_on = card_pending = song_on = false;
             return;
+        case NP_POSITION: {
+            uint32_t id = u32(msg + 6), zero = now - u32(msg + 2);
+            int32_t  err = (int32_t)(zero - song_zero);
+            if (!msg[1]) song_on = false;
+            else if (!song_on || id != song_id || err > 300 || err < -300) song_on = true, song_id = id, song_zero = zero; // new song, or moved within it
+            else if (err > 10 || err < -10) song_zero += (uint32_t)(err / 2); // ease out small differences, so it doesn't twitch
+            reply[2] = song_dance_find(id) != 0;
+            return;
+        }
     }
     reply[1] = 1; // bad message
+}
+
+bool np_song(uint32_t now, uint32_t *id, uint32_t *ms) {
+    if (!song_on || now - last_msg > NP_TIMEOUT_MS) return song_on = false; // the helper is gone
+    *id = song_id, *ms = now - song_zero;
+    return true;
 }
 
 void np_replay(void) {

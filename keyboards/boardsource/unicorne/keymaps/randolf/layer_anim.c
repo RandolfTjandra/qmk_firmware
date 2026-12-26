@@ -72,7 +72,12 @@ static void set(int c, int r) {
     if (r >= 0 && r < 128 && c >= 0 && c < 32) cv[r] |= 1u << c;
 }
 static bool one_px(int r, int c) { return r >= R0 && r <= R1 && c >= 0 && c < 32 && (digit[0][r - R0] >> c & 1); }
-static uint32_t span(int c0, int c1) { return (c1 >= 31 ? 0xFFFFFFFFu : (1u << (c1 + 1)) - 1) & ~((1u << c0) - 1); }
+static uint32_t span(int c0, int c1) { // columns c0..c1; anything off the screen is left out
+    if (c0 < 0) c0 = 0;
+    if (c1 > 31) c1 = 31;
+    if (c1 < c0) return 0;
+    return (c1 >= 31 ? 0xFFFFFFFFu : (1u << (c1 + 1)) - 1) & ~((1u << c0) - 1);
+}
 
 static bool img_px(const char *img, int r, int c) { // left screen: seated (r, c) = panel (127 - r, c)
     return ((const uint8_t *)img)[(c >> 3) * 128 + 127 - r] >> (c & 7) & 1;
@@ -319,6 +324,154 @@ static void anim_flip(int u) { // each letter turns over in sequence, dotted on 
     }
 }
 
+// ---------------------------------------------------------------- more (added 2026-12-08)
+
+static int pcol(void) { return (C0 + C1 + 1) * 8; }      // number's centre column, Q4
+static int prow(void) { return (R0 + R1 + 1) * 8; }      // and row
+static bool edge_px(int r, int c) { return one_px(r, c) && (!one_px(r - 1, c) || !one_px(r + 1, c) || !one_px(r, c - 1) || !one_px(r, c + 1)); }
+
+// liquid. Drains out of the outline, then fills back up with a sloshing surface.
+static void anim_liquid(int u) {
+    int lv = u < 1638 ? ONE - ease(prog(u, 0, 1638)) : u < 2048 ? 0 : ease(prog(u, 2048, 2048));
+    int top = (R1 + 1) * 16 - lv * (NR + 3) * 16 / ONE;
+    for (int r = R0; r <= R1; r++)
+        for (int c = C0; c <= C1; c++) {
+            if (!one_px(r, c)) continue;
+            int surf = top + (24 * isin(c * 90 + u * 3 / 4) >> 12); // +-1.5 px waves
+            if (edge_px(r, c) || r * 16 + 8 >= surf) set(c, r);
+        }
+}
+
+// long shadow. A dotted shadow swings once around it, like the sun going round.
+static void anim_shadow(int u) {
+    int a = (ease(u) >> 2) + 128, len = 7 * 16 * isin(u >> 3) >> 12; // up to 7 px, in and out
+    int dx = icos(a) * len >> 12, dy = isin(a) * len >> 12, steps = len / 16 + 1;
+    for (int r = R0 - 6; r <= R1 + 6; r++)
+        for (int c = 0; c < 32; c++) {
+            if (one_px(r, c)) {
+                set(c, r);
+                continue;
+            }
+            if ((r + c) & 1) continue;
+            for (int s = 1; s <= steps; s++)
+                if (one_px((r * 16 - dy * s / steps + 8) >> 4, (c * 16 - dx * s / steps + 8) >> 4)) {
+                    set(c, r);
+                    break;
+                }
+        }
+}
+
+// old TV. Collapses to a line, then a dot that fades; blinks back on with a bounce.
+static void anim_tv(int u) {
+    int pr = prow(), pc = pcol(), w = (C1 - C0 + 1) * 5 / 4;
+    if (u < 1024) {
+        int e = ease(prog(u, 0, 1024));
+        transform(pr, pc, pr, pc, ONE + (1024 * e >> 12), ONE - ((ONE - 300) * e >> 12), 0);
+    } else if (u < 1536) {
+        int half = w * (ONE - ease(prog(u, 1024, 512))) >> 13;
+        cv[pr >> 4] |= span((pc >> 4) - half, (pc >> 4) + half);
+    } else if (u < 1900) {
+        set(pc >> 4, pr >> 4), set((pc >> 4) - 1, pr >> 4), set(pc >> 4, (pr >> 4) - 1), set((pc >> 4) - 1, (pr >> 4) - 1);
+    } else if (u < 2560) {
+        return; // dark
+    } else if (u < 3072) {
+        int half = w * ease(prog(u, 2560, 512)) >> 13;
+        cv[pr >> 4] |= span((pc >> 4) - half, (pc >> 4) + half);
+    } else {
+        int b = back_out(prog(u, 3072, 1024));
+        transform(pr, pc, pr, pc, ONE + (1024 * (ONE - b) >> 12), 300 + ((ONE - 300) * b >> 12), 0);
+    }
+}
+
+// pendulum. A string drops from above; it swings, settles, the string goes back up.
+static void anim_pendulum(int u) {
+    int pr = (R0 - 8) * 16, pc = pcol();
+    int env   = (ONE - u) * (u < 600 ? u * ONE / 600 : ONE) >> 12;
+    int angle = (64 * isin(u * 5 / 8) >> 12) * env >> 12; // up to ~0.4 rad, 2.5 swings, dying away
+    transform(pr, pc, pr, pc, ONE, ONE, angle);
+    int str = u < 400 ? u * ONE / 400 : u > 3696 ? (ONE - u) * ONE / 400 : ONE; // string length shown
+    int dy  = (R0 - (pr >> 4)) * 16 * str >> 12, cs = icos(angle), sn = isin(angle);
+    for (int s = 0; s <= dy; s += 32) set((pc + (s * sn >> 12)) >> 4, (pr + (s * cs >> 12)) >> 4);
+    if (str) set((pc >> 4) - 1, pr >> 4), set(pc >> 4, pr >> 4), set((pc >> 4) + 1, pr >> 4); // the pin
+}
+
+// shredder. Two-row strips slide out sideways, alternating, then file back in.
+static void anim_shred(int u) {
+    for (int r = R0; r <= R1; r++) {
+        int k = (r - R0) / 2, dir = k % 2 ? 1 : -1, n = NR / 2;
+        int out = ease(prog(u, k * 50, 1200)) - ease(prog(u, 2200 + (n - k) * 50, 1200));
+        int off = dir * 7 * out >> 12;
+        uint32_t b = digit[0][r - R0];
+        cv[r] |= off >= 0 ? b << off : b >> -off;
+    }
+}
+
+// melt. Each column sags into a drip and falls off the bottom of the screen; then
+// it drips back down from the top, the tail catching up as it settles into place.
+static void anim_melt(int u) {
+    for (int c = C0; c <= C1; c++) {
+        int d, y;   // stretch and drop, in rows
+        bool up;    // stretching up (coming back in) instead of down
+        if (u < 2048) { // melting off: sag first, then fall faster and faster
+            int lag = 300 + (200 * isin(c * 70) >> 12);                // neighbours move together: it sags as one
+            int t = prog(u, lag, 1500), g = t > 1434 ? t - 1434 : 0;
+            int drip = 4 + (int)(hash((uint32_t)c * 7 + 3) % 10);    // some columns drip further than others
+            d = drip * (t < 2048 ? t * ONE / 2048 : ONE) >> 12, y = (int)((int64_t)g * g * 230 >> 24), up = false;
+        } else { // dripping back in from the top: fast, slowing as it lands; the tail shrinks
+            int t = prog(u, 2048 + 250 + (200 * isin(c * 70 + 512) >> 12), 1500), o = ONE - t;
+            d = (4 + (int)(hash((uint32_t)c * 13 + 5) % 10)) * o >> 12, y = -((R1 + 16) * (int)((int64_t)o * o >> 12) >> 12), up = true;
+        }
+        for (int rd = R0 - (up ? d : 0); rd <= R1 + (up ? 0 : d); rd++) {
+            int r = up ? R1 - (R1 - rd) * NR / (NR + d) : R0 + (rd - R0) * NR / (NR + d);
+            if (one_px(r, c)) set(c, rd + y);
+        }
+    }
+}
+
+// Title, drop. Letters drop out of sight one by one, then fall back in and bounce.
+static void anim_drop(int u) {
+    for (int i = 0; i < n_main; i++) {
+        int dy;
+        if (u < 2048) dy = 9 * ease(prog(u, i * 300, 700)) >> 12;
+        else dy = -9 + (9 * back_out(prog(u, 2048 + i * 300, 900)) >> 12);
+        for (int k = 0; k < NT; k++) {
+            int r = T0 + k + dy;
+            if (r >= T0 && r <= T1) put_row(r, letter_row(&main_letters[i], k)); // only seen through the title's slot
+        }
+    }
+}
+
+// Title, shuffle. Outer letters swap over the top, inner ones under; a beat, then back.
+static void anim_shuffle(int u) {
+    int e = u < 1638 ? ease(prog(u, 0, 1638)) : u < 2458 ? ONE : ONE - ease(prog(u, 2458, 1638));
+    int n = n_main;
+    for (int i = 0; i < n; i++) {
+        const letter_t *l = &main_letters[i], *t = &main_letters[n - 1 - i];
+        int dc = ((t->c0 + t->c1) - (l->c0 + l->c1)) / 2 * e >> 12;
+        int up = (i == 0 || i == n - 1 ? -4 : 3) * isin(e >> 3) >> 12; // arcs: outer over, inner under
+        for (int k = 0; k < NT; k++) {
+            uint32_t b = letter_row(l, k);
+            put_row(T0 + k + up, dc >= 0 ? b << dc : b >> -dc);
+        }
+    }
+}
+
+// Title, marquee. Scrolls off to the left and comes round again from the right.
+static void anim_marquee(int u) {
+    int off = (32 * ease(u) >> 12) & 31; // all the way round = back where it started
+    for (int k = 0; k < NT; k++) {
+        uint32_t b = title[0][k];
+        put_row(T0 + k, (b >> off) | (off ? b << (32 - off) : 0));
+    }
+}
+
+// Title, highlight. A bar of inverse video sweeps across it, there and back.
+static void anim_highlight(int u) {
+    int x = -7 + (46 * ease(u < 2048 ? prog(u, 0, 2048) : ONE - prog(u, 2048, 2048)) >> 12);
+    uint32_t bar = span(x, x + 5);
+    for (int r = T0 - 1; r <= T1 + 1; r++) put_row(r, ((r >= T0 && r <= T1 ? title[0][r - T0] : 0) ^ bar));
+}
+
 // ---------------------------------------------------------------- the schedule
 
 typedef struct {
@@ -327,10 +480,12 @@ typedef struct {
 } anim_t;
 static const anim_t anims[] = {
     {anim_tumble, 3200}, {anim_odometer, 2000}, {anim_jump, 2200}, {anim_tiles, 2000}, {anim_printer, 3600}, {anim_rotate, 1800}, // number
+    {anim_liquid, 3000}, {anim_shadow, 2600},   {anim_tv, 2400},   {anim_pendulum, 3200}, {anim_shred, 2200}, {anim_melt, 3600},
     {anim_wave, 1700},   {anim_retype, 2500},   {anim_flap, 2000}, {anim_flip, 1800},                                         // title
+    {anim_drop, 2400},   {anim_shuffle, 2400},  {anim_marquee, 1800}, {anim_highlight, 1600},
 };
-#define N_NUMBER 6
-#define N_TITLE 4
+#define N_NUMBER 12
+#define N_TITLE 8
 
 static void letters_of(int layer, letter_t *out, uint8_t *n, uint8_t max) {
     uint32_t cols = 0;
@@ -389,9 +544,15 @@ bool lanim_draw(uint8_t *buf, uint8_t layer, uint32_t idle_ms, uint32_t now) {
     if (idle_ms >= LANIM_STOP_MS) return false;
     // A number animation, then a title one straight after it, then the next number
     // LANIM_SLOT_MS after the title started; each picked at random.
+    // Never the same one twice in a row: pick from the others, skipping the last one.
     uint32_t start = LANIM_START_MS;
+    int      last_n = -1, last_t = -1;
     for (uint32_t k = 0;; k++) {
-        int nn = (int)(hash(seed + 2 * k) % N_NUMBER), nt = N_NUMBER + (int)(hash(seed + 2 * k + 1) % N_TITLE);
+        int nn = (int)(hash(seed + 2 * k) % (last_n < 0 ? N_NUMBER : N_NUMBER - 1));
+        int nt = (int)(hash(seed + 2 * k + 1) % (last_t < 0 ? N_TITLE : N_TITLE - 1));
+        if (last_n >= 0 && nn >= last_n) nn++;
+        if (last_t >= 0 && nt >= last_t) nt++;
+        last_n = nn, last_t = nt, nt += N_NUMBER;
         uint32_t title = start + anims[nn].ms, next = title + LANIM_SLOT_MS;
         if (idle_ms < next) {
             int n = idle_ms < title ? nn : nt;

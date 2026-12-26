@@ -18,6 +18,7 @@
 #include "idle_screens.h"
 #include "transactions.h"
 #include "layer_anim.h"
+#include "song_dance.h"
 
 #ifndef GLITCH_IDLE_MS
 #    define GLITCH_IDLE_MS 60000 // screens animate this long after your last key, then hold still so they can time out
@@ -123,6 +124,31 @@ static uint8_t  card_taps         = 0; // how many times "ran" was typed; sent t
 
 static uint8_t idle_pos = 0; // where we are in idle_order
 
+// ---- a dance in time with its song (song_dance.h): takes over the right screen while the song plays ----
+static bool dance_skipped = false; // "kai" was typed during the dance: leave it until the song is next started
+
+static uint8_t dance_screen(const song_dance_t *d) { // the song's screen that's built in
+    for (int i = 0; i < 2; i++)
+        if (idle_screen_on[d->screens[i]]) return d->screens[i];
+    return IDLE_SCREENS; // none
+}
+
+// The screen to dance on and how far into the dance the music is; IDLE_SCREENS if no dance should be showing.
+static uint8_t dance_now(uint32_t now, int32_t *ms) {
+    static uint32_t last_id = 0, last_ms = 0;
+    uint32_t        id, song_ms;
+    if (!np_song(now, &id, &song_ms)) {
+        last_id = 0, dance_skipped = false;
+        return IDLE_SCREENS;
+    }
+    if (id != last_id || song_ms + 5000 < last_ms) dance_skipped = false; // another song, or this one again
+    last_id = id, last_ms = song_ms;
+    const song_dance_t *d = song_dance_find(id);
+    if (!d || dance_skipped) return IDLE_SCREENS;
+    *ms = (int32_t)song_ms - d->first_ms;
+    return dance_screen(d);
+}
+
 static void next_idle_screen(void) {
     for (int i = 0; i < IDLE_SCREENS; i++) { // the next one in idle_order that's switched on
         idle_pos    = (idle_pos + 1) % IDLE_SCREENS;
@@ -150,7 +176,11 @@ static void word_track(uint16_t keycode, keyrecord_t *record) {
     }
     last[0] = last[1], last[1] = last[2], last[2] = (char)('a' + (keycode - KC_A));
     if (word_len < 255) word_len++;
-    if (word_len == 3 && last[0] == 'k' && last[1] == 'a' && last[2] == 'i') next_idle_screen();
+    if (word_len == 3 && last[0] == 'k' && last[1] == 'a' && last[2] == 'i') {
+        int32_t ms;
+        if (dance_now(timer_read32(), &ms) != IDLE_SCREENS) dance_skipped = true; // back to the usual screen
+        else next_idle_screen();
+    }
 }
 
 // Double-tap EX (tap it twice quickly, nothing else in between) to replay the now-playing sweep.
@@ -193,15 +223,29 @@ bool process_record_user(uint16_t keycode, keyrecord_t *record) {
 static uint8_t card_req = 0, card_seen = 0; // right half: the latest "ran" count, and the one acted on
 static uint8_t key_rx[32];                   // right half: key positions received, not yet passed on
 static volatile uint8_t key_rx_n = 0;
+static volatile bool     dance_on   = false; // right half: the dance is following the music
+static volatile uint32_t dance_zero = 0;     // when the dance was at its first frame, on this half's clock
+
+// What the left half sends: the screen, the "ran" count, whether a dance is on, how far in it is (ms, 4 bytes), and the keys.
+enum { MSG_SCREEN, MSG_TAPS, MSG_DANCE, MSG_MS, MSG_NKEYS = MSG_MS + 4, MSG_KEYS };
+_Static_assert(MSG_KEYS + sizeof(key_q) <= RPC_M2S_BUFFER_SIZE, "the message to the right half is too long");
 
 static void idle_screen_rpc(uint8_t in_len, const void *in, uint8_t out_len, void *out) {
     static bool first = true;
     const uint8_t *msg = in;
-    if (in_len < 2) return;
-    idle_screen = msg[0] % IDLE_SCREENS;
-    card_req    = msg[1];
-    for (uint8_t i = 0; in_len >= 3 && i < msg[2] && 3 + i < in_len; i++)
-        if (key_rx_n < sizeof(key_rx)) key_rx[key_rx_n++] = msg[3 + i];
+    if (in_len < MSG_KEYS) return;
+    if (msg[MSG_DANCE]) {
+        uint32_t ms;
+        memcpy(&ms, msg + MSG_MS, 4);
+        uint32_t zero = timer_read32() - ms;
+        int32_t  off  = (int32_t)(zero - dance_zero);
+        if (!dance_on || off > 10 || off < -10) dance_zero = zero; // (a few ms of travel time isn't worth a twitch)
+    }
+    dance_on    = msg[MSG_DANCE];
+    idle_screen = msg[MSG_SCREEN] % IDLE_SCREENS;
+    card_req    = msg[MSG_TAPS];
+    for (uint8_t i = 0; i < msg[MSG_NKEYS] && MSG_KEYS + i < in_len; i++)
+        if (key_rx_n < sizeof(key_rx)) key_rx[key_rx_n++] = msg[MSG_KEYS + i];
     if (first) card_seen = card_req; // don't show the card for "ran"s typed before this half started
     first = false;
 }
@@ -217,11 +261,17 @@ void housekeeping_task_user(void) {
     static uint32_t last_sync = 0;
     static uint8_t  synced = 0xFF, synced_taps = 0;
     if (timer_elapsed32(idle_screen_since) >= IDLE_SCREEN_MS) next_idle_screen();
-    // send when something changes, and every few seconds anyway (in case the right half restarted)
-    if (idle_screen != synced || card_taps != synced_taps || key_qn || timer_elapsed32(last_sync) > 3000) {
-        uint8_t msg[3 + sizeof(key_q)] = {idle_screen, card_taps, key_qn}; // then the keys pressed since the last send
-        memcpy(msg + 3, key_q, key_qn);
-        if (transaction_rpc_send(RPC_ID_USER_IDLE_SCREEN, 3 + key_qn, msg)) synced = idle_screen, synced_taps = card_taps, key_qn = 0;
+    static bool synced_dance = false;
+    int32_t     ms    = 0;
+    uint8_t     on    = dance_now(timer_read32(), &ms);
+    bool        dance = on != IDLE_SCREENS;
+    uint8_t     show  = dance ? on : idle_screen;
+    // send when something changes, and every few seconds anyway (in case the right half restarted, and to keep a dance in time)
+    if (show != synced || dance != synced_dance || card_taps != synced_taps || key_qn || timer_elapsed32(last_sync) > (dance ? 500 : 3000)) {
+        uint8_t msg[MSG_KEYS + sizeof(key_q)] = {[MSG_SCREEN] = show, [MSG_TAPS] = card_taps, [MSG_DANCE] = dance, [MSG_NKEYS] = key_qn};
+        memcpy(msg + MSG_MS, &ms, 4);
+        memcpy(msg + MSG_KEYS, key_q, key_qn); // the keys pressed since the last send
+        if (transaction_rpc_send(RPC_ID_USER_IDLE_SCREEN, MSG_KEYS + key_qn, msg)) synced = show, synced_dance = dance, synced_taps = card_taps, key_qn = 0;
         last_sync = timer_read32();
     }
 }
@@ -248,7 +298,10 @@ static void render_secondary(void) {
     uint8_t   keys[sizeof(key_rx)], nkeys = key_rx_n; // take what the left half has sent (it adds as we read)
     memcpy(keys, key_rx, nkeys);
     key_rx_n = 0;
-    idle_in_t in = {.t = now - screen_start, .idle = idle, .wpm = get_current_wpm(), .key = key, .rest = idle >= GLITCH_IDLE_MS, .now = now, .nkeys = nkeys, .keys = keys};
+    bool      dance = dance_on; // music playing: keep dancing even if nobody's typing, and stay awake for it
+                                // (without music, a dance that has started still plays to its end: idle_playing)
+    idle_in_t in = {.t = now - screen_start, .idle = idle, .wpm = get_current_wpm(), .key = key, .rest = idle >= GLITCH_IDLE_MS && !dance && !idle_playing, .now = now, .nkeys = nkeys, .keys = keys,
+                    .song = dance, .song_ms = (int32_t)(now - dance_zero)};
     last_key       = last_input_activity_time();
     idle_render(shown_screen, &in, frame);
 
