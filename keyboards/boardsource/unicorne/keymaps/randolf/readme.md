@@ -185,6 +185,8 @@ In the picker, a dance's big preview links to its camera page and to its version
 
 **Mega screens** (`IDLE_MEGA` in `idle_screens.h`) take about 1.4 MB each of the 2 MB a build may use, so only one can be on. The picker shows them in a gold section and switches the others off when you pick one; the build stops if two are on.
 
+**How full it is:** the picker shows about how much of the keyboard's space the firmware would take with the screens you've switched on, by compiling them (the rest of the size comes from the last build, so it appears after the first one). Over 100%, Build says it won't fit instead of building. The space is 2 MB less the last 8 KB, where the keyboard keeps its settings.
+
 Screens 19-29 (added 2026-12-01) all react to typing: each key and your typing speed drive
 them, and they hold still when you stop. Their first mockups are in `mockups/reactive/`.
 Screens 30-31 (added 2026-12-08) are 3D: the logo's kana as solid blocks that tumble one
