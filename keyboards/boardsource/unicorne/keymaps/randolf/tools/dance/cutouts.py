@@ -94,7 +94,7 @@ CHUNK = 240  # frames to a file; every one of them can be read on its own
 def _chunk(a):
     """One stretch of the video, from decoding to the finished files. Whatever is already there is left alone, so it can be stopped at any time."""
     S, k, n = a; global C; d = S.dir / 'cutouts'; C = globals().get('C') or Cutter(); size = S.W * S.H * 4; seek = ['-ss', f'{(k - .5) / S.fps:.5f}'] if k else []
-    p = subprocess.Popen(['ffmpeg', '-v', 'error', '-threads', '3', *seek, '-i', str(S.video), '-map', '0:v:0', '-fps_mode', 'passthrough', '-frames:v', str(n), '-f', 'rawvideo', '-pix_fmt', 'bgra', '-'], stdout=subprocess.PIPE); J, T, V, got = [], [], [], 0
+    p = subprocess.Popen(['ffmpeg', '-v', 'fatal', '-threads', '3', *seek, '-i', str(S.video), '-map', '0:v:0', '-fps_mode', 'passthrough', '-frames:v', str(n), '-f', 'rawvideo', '-pix_fmt', 'bgra', '-'], stdout=subprocess.PIPE); J, T, V, got = [], [], [], 0
     q = subprocess.Popen(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', f'{S.W}x{S.H}', '-r', str(S.fps), '-i', '-', '-c:v', 'ffv1', '-level', '3', '-g', '1', '-slices', '16', '-f', 'matroska', str(d / f'{k:06}.part')], stdin=subprocess.PIPE)
     for i in range(n):
         b = p.stdout.read(size)

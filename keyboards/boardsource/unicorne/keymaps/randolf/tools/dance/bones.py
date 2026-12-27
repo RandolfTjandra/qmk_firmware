@@ -37,9 +37,9 @@ def bare(P, i):
         for a, b in ((8, 10), (9, 11)):
             if ok[b]: v = p[b] - p[a] if ok[a] else np.zeros(2); v = v / max(1, np.hypot(*v)); cv.line(z, _at(p[b]), _at(p[b] + v * .3 * t), 1, w(.3))
     return (z > 0) | ~(known > 0)
-def mend(P, i, m, room, still):
+def mend(P, i, m, room, still, fill=True):
     m = m.copy(); z = np.zeros((H, P.W), 'uint8'); wide = cv.dilate(m, np.ones((15, 15), 'uint8'))
-    for p, ok, t in people(P, i):
+    for p, ok, t in people(P, i) if fill else ():
         if ok[[6, 7, 13, 14]].all():
             q = p[[6, 7, 14, 13]]; c = q.mean(axis=0); w = abs(p[6, 0] - p[7, 0])
             u = np.zeros_like(z); cv.line(u, _at((p[6] + p[7]) / 2), _at((p[13] + p[14]) / 2), 1, max(3, int(.25 * t)))
@@ -56,11 +56,11 @@ def mend(P, i, m, room, still):
         for x, y, w, h in still:
             s = np.s_[y:y + h, x:x + w]; same = cv.morphologyEx((abs(c[s] - room[s]).max(axis=2) < 34).astype('uint8'), cv.MORPH_OPEN, np.ones((5, 5), 'uint8')); m[s][same > 0] = 0
     return m, int(add.sum())
-def _one(i): return mend(P, i, P.masks[i], ROOM, P.cfg.get('still'))
-def run(P_):
-    global P, ROOM; P = P_; ready(P); keep = P.work / 'masks_bones.cache'; f = P.work / 'empty_room.npy'; ROOM = np.load(f) if f.exists() else None
+def _one(i): return mend(P, i, P.masks[i], ROOM, P.cfg.get('still'), FILL)
+def run(P_, fill=True):
+    global P, ROOM, FILL; P = P_; FILL = fill; ready(P); keep = P.work / 'masks_bones.cache'; f = P.work / 'empty_room.npy'; ROOM = np.load(f) if f.exists() else None
     if not keep.exists(): shutil.copy2(P.work / 'masks.cache', keep)
     M = np.memmap(P.work / 'masks.cache', mode='r+', shape=(P.N, H, P.W), dtype='uint8'); P.use('masks_bones.cache'); n = 0
     with get_context('fork').Pool(6) as p:
         for i, (m, a) in enumerate(p.imap(_one, range(P.N), chunksize=20)): M[i] = m; n += a > 60
-    M.flush(); P.use('masks.cache'); print(f'filled in bodies or legs in {n} frames')
+    M.flush(); P.use('masks.cache'); fill and print(f'filled in bodies or legs in {n} frames')
