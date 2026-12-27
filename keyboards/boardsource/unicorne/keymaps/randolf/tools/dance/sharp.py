@@ -63,12 +63,12 @@ def run(P, first=0, last=None):
     if last - first == P.N and (P.work / 'masks_bones.cache').exists(): (P.work / 'masks_bones.cache').unlink()  # bones and room start from the new ones
     if last - first == P.N and (P.work / 'masks_first.cache').exists(): (P.work / 'masks_first.cache').unlink()
     print(f'{again} people cut out a second time; {left} still not all there, so the first cutout helps out')
-def followed(P, versions):
-    """Only the people these cameras are on, wherever they aren't cut out, in a copy for these cameras (MASKS = 'masks_members.cache' in their shots files): the others stay as they are. From the stage pictures."""
+def followed(P, versions, xs=None):
+    """Only the people these cameras are on, wherever they aren't cut out, in a copy for these cameras (MASKS = 'masks_members.cache' in their shots files): the others stay as they are. From the stage pictures. xs: {version: where its camera is}, if not in out/."""
     import json
     f = P.work / 'masks_members.cache'; P.use('masks.cache'); M = np.array(P.masks); need = set(); jobs = []
     gone = lambda i, x: 0 < (M[i] > 100).mean() and (M[i][:, max(0, int(x) - 14):int(x) + 15] > 100).sum(axis=0).max(initial=0) < 90
-    for v in versions: need |= {(i, round(x / 6) * 6) for i, x in enumerate(json.loads((P.out / f'camera_{v}.json').read_text())['x']) if gone(i, x)}
+    for v in versions: need |= {(i, round(x / 6) * 6) for i, x in enumerate(xs[v] if xs else json.loads((P.out / f'camera_{v}.json').read_text())['x']) if gone(i, x)}
     for i, x in sorted(need):
         c = P.color(i)
         for s in (75, 130): a, b = int(max(0, x - s)), int(min(P.W, x + s)); b - a > 24 and jobs.append((i, a, b, cv.resize(c[:, a:b], None, fx=2, fy=2, interpolation=cv.INTER_CUBIC)))

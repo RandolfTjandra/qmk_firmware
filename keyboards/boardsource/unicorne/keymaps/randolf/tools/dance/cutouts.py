@@ -98,7 +98,15 @@ def cut(C, im, side=1100):
             hit = [np.isin(v, list(own)).sum() > .006 * h for v in (lab[:, :e], lab[:e], lab[:, -e:], lab[-e:])]; g = .5 * max(t for _, t in who); new = [int(max(0, b[0] - g * hit[0])), int(max(0, b[1] - g * hit[1])), int(min(W, b[2] + g * hit[2])), int(min(H, b[3] + g * hit[3]))]
             if new == b or not more: break
             b = new
-        paste(m, cv.resize(c, (b[2] - b[0], b[3] - b[1]), interpolation=cv.INTER_LINEAR), b, rim); return b
+        c = cv.resize(c, (b[2] - b[0], b[3] - b[1]), interpolation=cv.INTER_LINEAR); paste(m, near(b) if wall(c, b, rim) else c, b, rim); return b
+    def near(b): return cv.resize(coarse, (W, H), interpolation=cv.INTER_LINEAR)[b[1]:b[3], b[0]:b[2]]  # what the first look saw there
+    def wall(c, b, rim):  # a piece of wall taken for somebody: it stops dead at the window's edge, where the picture doesn't change, and the first look saw nobody beyond
+        far = 6 + rim; long = .04 * H
+        for line, i, o, full in ((c[rim + 1], b[1] + rim + 1, b[1] - far, 0), (c[-rim - 2], b[3] - rim - 2, b[3] + far, 0), (c[:, rim + 1], b[0] + rim + 1, b[0] - far, 1), (c[:, -rim - 2], b[2] - rim - 2, b[2] + far, 1)):
+            if not 0 <= o < (W if full else H): continue
+            t = np.s_[b[1]:b[3]] if full else np.s_[b[0]:b[2]]; a, z = (im[t, i, :3], im[t, o, :3]) if full else (im[i, t, :3], im[o, t, :3]); q = np.minimum((np.arange(t.start, t.stop) * k).astype(int), (coarse.shape[0] if full else coarse.shape[1]) - 1); seen = coarse[q, min(coarse.shape[1] - 1, int(o * k))] if full else coarse[min(coarse.shape[0] - 1, int(o * k)), q]
+            if ((line > 100) & (seen < 60) & (np.abs(a.astype('i2') - z).max(axis=1) < 12)).sum() > long: return True
+        return False
     V = [look(b, who, contrast, edge) for b, who in join([(b, w) for b, w in join(B, .42 * H)], .42 * H)]; again = []
     for p in J:
         hd, bd, ft = missing(m, p); b = box(p, W, H)

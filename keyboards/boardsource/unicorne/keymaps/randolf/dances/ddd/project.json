@@ -19,7 +19,7 @@
   "screens": {
     "IDLE_DDD": "balanced"
   },
-  "repairs": ["room"],
+  "repairs": [],
   "bare": {
     "A": "face hands",
     "B": "face hands forearms waist",

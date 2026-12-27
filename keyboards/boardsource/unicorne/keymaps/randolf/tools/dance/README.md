@@ -52,7 +52,7 @@ Each step has its own folder in `dances/my-dance/`:
 - `paths/VERSION.json` is a camera path in video pixels and seconds. `build` writes it. It knows nothing about the keyboard but the shape of its window.
 - `keyboard/` is what the keyboard needs: the small stage and the `dance_VERSION.h` files. It leaves `work/` and `out/` alone. Not committed.
 
-`"repairs": ["room", "bones", "still"]` in `project.json` says which of the repairs below still run on these cutouts. Start with none: with better cutouts, filling in from the joints did more harm than good. `"still"` only removes things on the floor. A `keyboard_extra.py` with `extra(project, source, masks)` can change the small cutouts by hand, to leave out backup dancers for example.
+`"repairs"` in `project.json` lists the repairs that still run on these cutouts. Start with none: with better cutouts, `"room"` changed little and `"bones"` did more harm than good. `"still"` only removes things on the floor. `"fill"` puts back people whose joints were found but who weren't cut out, and `"followed"` does so for whoever a camera is on; both help in dark videos. A `keyboard_extra.py` with `extra(project, source, masks)` can change the small cutouts by hand, to leave out backup dancers for example.
 
 The camera is still planned on the small stage, so a new dance needs `new` first.
 
