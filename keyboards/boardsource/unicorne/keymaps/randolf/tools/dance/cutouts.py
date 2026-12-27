@@ -25,9 +25,12 @@ def contrast(a):
 def torso(p):  # middle of the shoulders, middle of the hips, distance; or None
     ok = p[:, 2] > SURE; s, h = [j for j in (6, 7) if ok[j]], [j for j in (13, 14) if ok[j]]
     if s and h: a, b = p[s, :2].mean(axis=0), p[h, :2].mean(axis=0); return a, b, max(8., float(np.hypot(*(a - b))))
+    hd = p[:5][p[:5, 2] > SURE, :2]
+    if s and len(hd): a = p[s, :2].mean(axis=0); t = max(8., 2.5 * float(np.hypot(*(a - hd.mean(axis=0))))); return a, a + (0, t), t  # cut off at the waist by the edge of the picture
 def box(p, W, H):  # around somebody, with room for arms and feet the joints missed
     t = torso(p); q = p[p[:, 2] > .15, :2]
     if t is None or len(q) < 4: return
+    if t[1][1] > q[:, 1].max(): q = np.vstack([q, t[1] + (0, t[2])])
     t = t[2]; x0, y0 = q.min(axis=0) - (.6 * t, .8 * t); x1, y1 = q.max(axis=0) + (.6 * t, .7 * t); return [max(0, x0), max(0, y0), min(W, x1), min(H, y1)]
 def join(B, most, crowd=3):  # boxes (with who is in them) that overlap become one, if that isn't wider than most: the Mac finds four people in a picture at most
     out = []
@@ -46,6 +49,9 @@ def paste(m, c, b, edge):  # the bigger of the two; not the rim of the window, w
     x, y, r, d = b; H, W = m.shape; l, u = edge * (x > 0), edge * (y > 0); R, D = r - x - edge * (r < W), d - y - edge * (d < H); m[y + u:y + D, x + l:x + R] = np.maximum(m[y + u:y + D, x + l:x + R], c[u:D, l:R])
 def everyone(C, im):  # joints from the whole picture; in a crowd, from its left, middle and right too
     s, k = small(im, 1280); J = list(C.joints(s))
+    for side in (712, 480):  # somebody very big is easier to see in a small picture
+        if any(torso(p) for p in J): break
+        c, q = small(s, side); J = [np.c_[p[:, :2] / q, p[:, 2]] for p in C.joints(c)]
     if len(J) > 4:
         w = s.shape[1]
         for x in (0, w * 3 // 10, w * 6 // 10):
@@ -65,6 +71,16 @@ def cut(C, im, side=1100):
     """im: the frame, BGRA. Returns the mask and everybody's joints, both in its own pixels, then how it got there."""
     im = lift(im)
     H, W = im.shape[:2]; J, s, k = everyone(C, im); coarse = first(C, s); m = np.zeros((H, W), 'u1'); edge = max(2, int(.008 * H)); n, l, st, _ = cv.connectedComponentsWithStats((coarse > 100).astype('u1')); B = []; seen = np.zeros_like(coarse); inside = {}
+    more = []
+    for j in range(1, n):  # somebody without joints: look for them from closer by. A face that fills the screen has none in the whole picture
+        x, y, w, h, a = st[j]; T = [q[:2] for q in map(torso, J) if q]
+        if a > .004 * coarse.size and not any(x <= (u[0] + v[0]) / 2 * k <= x + w and y <= (u[1] + v[1]) / 2 * k <= y + h + 5 for u, v in T):
+            g = h // 7; x0, y0 = max(0, x - g), max(0, y - g)
+            for side in (640, 360):
+                c, q = small(s[y0:y + h + g, x0:x + w + g], side); got = C.joints(c)
+                if len(got): got[..., :2] = (got[..., :2] / q + (x0, y0)) / k; more += [p for p in got if torso(p)]
+                if more: break
+    if more: J = np.concatenate([J, np.array(more, 'f4')])
     for p in J:
         b = box(p, W, H)
         if b is None: continue
@@ -87,25 +103,35 @@ def cut(C, im, side=1100):
     for p in J:
         hd, bd, ft = missing(m, p); b = box(p, W, H)
         if b and (hd < .8 or bd < .85 or ft < .3) and b[2] - b[0] > 16 and b[3] - b[1] > 16: a, h, t = torso(p); again.append(look(b, [(tuple(int(v) for v in (a + h) / 2), t)], lambda a: a, 2))
+    for p in J:  # still not there: only them, without whoever is next to them
+        hd, bd, _ = missing(m, p); t = torso(p)
+        if t and (hd < .5 or bd < .5):
+            a, h, t = t; q = p[p[:, 2] > SURE, :2]; r = (int(max(0, q[:, 0].min() - .3 * t)), int(max(0, min(q[:, 1].min(), a[1]) - .7 * t)), int(min(W, q[:, 0].max() + .3 * t)), int(min(H, max(q[:, 1].max(), h[1]) + .6 * t)))
+            if r[2] - r[0] > 16 and r[3] - r[1] > 16: paste(m, cv.resize(C.mask(small(im[r[1]:r[3], r[0]:r[2]], side)[0]), (r[2] - r[0], r[3] - r[1]), interpolation=cv.INTER_LINEAR), r, 2); again.append(r)
     big = np.flatnonzero(st[:, 4] > .12 * coarse.size); big = big[big > 0]
     if len(big): m = np.maximum(m, cv.resize(coarse * np.isin(l, big), (W, H), interpolation=cv.INTER_LINEAR))  # a face filling the screen: the first look is sharp enough
     return m, J, coarse, V, again
 CHUNK = 240  # frames to a file; every one of them can be read on its own
 def _chunk(a):
     """One stretch of the video, from decoding to the finished files. Whatever is already there is left alone, so it can be stopped at any time."""
-    S, k, n = a; global C; d = S.dir / 'cutouts'; C = globals().get('C') or Cutter(); size = S.W * S.H * 4; seek = ['-ss', f'{(k - .5) / S.fps:.5f}'] if k else []
+    S, k, n, only = a; global C; d = S.dir / 'cutouts'; C = globals().get('C') or Cutter(); size = S.W * S.H * 4; seek = ['-ss', f'{(k - .5) / S.fps:.5f}'] if k else []
     p = subprocess.Popen(['ffmpeg', '-v', 'fatal', '-threads', '3', *seek, '-i', str(S.video), '-map', '0:v:0', '-fps_mode', 'passthrough', '-frames:v', str(n), '-f', 'rawvideo', '-pix_fmt', 'bgra', '-'], stdout=subprocess.PIPE); J, T, V, got = [], [], [], 0
+    was = None if only is None else (Cutouts(S).masks(k, k + n), dict(np.load(d / f'{k:06}.npz')))
     q = subprocess.Popen(['ffmpeg', '-y', '-v', 'error', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', f'{S.W}x{S.H}', '-r', str(S.fps), '-i', '-', '-c:v', 'ffv1', '-level', '3', '-g', '1', '-slices', '16', '-f', 'matroska', str(d / f'{k:06}.part')], stdin=subprocess.PIPE)
     for i in range(n):
         b = p.stdout.read(size)
         if len(b) < size: break
-        im = np.frombuffer(b, 'u1').reshape(S.H, S.W, 4); m, j, _, v, again = cut(C, im); q.stdin.write(m); J += [(k + i, *p_.ravel()) for p_ in j]; V += [(k + i, 0, *b) for b in v] + [(k + i, 1, *b) for b in again]; T.append(cv.resize(cv.cvtColor(im, cv.COLOR_BGRA2GRAY), (48, 27), interpolation=cv.INTER_AREA)); got += 1
+        im = np.frombuffer(b, 'u1').reshape(S.H, S.W, 4); old = was and next(was[0])
+        if was and k + i not in only: m = old; J += [tuple(r) for r in was[1]['joints'] if r[0] == k + i]; V += [tuple(r) for r in was[1]['windows'] if r[0] == k + i]; j = v = again = ()
+        else: m, j, _, v, again = cut(C, im)
+        q.stdin.write(np.ascontiguousarray(m)); J += [(k + i, *p_.ravel()) for p_ in j]; V += [(k + i, 0, *b) for b in v] + [(k + i, 1, *b) for b in again]; T.append(cv.resize(cv.cvtColor(im, cv.COLOR_BGRA2GRAY), (48, 27), interpolation=cv.INTER_AREA)); got += 1
     p.stdout.close(); p.wait(); q.stdin.close(); assert q.wait() == 0 and got == n, f'only {got} of {n} frames from {k}'
     np.savez_compressed(d / f'{k:06}.npz', joints=np.array(J, 'f4').reshape(-1, 58), windows=np.array(V, 'i4').reshape(-1, 6), tiny=np.array(T)); (d / f'{k:06}.part').rename(d / f'{k:06}.mkv'); return k, n
-def run(S, workers=4):
+def run(S, workers=4, only=None):
+    """only: video frames to do over, in cutouts that are already there."""
     import time
     from multiprocessing import get_context
-    d = S.dir / 'cutouts'; d.mkdir(exist_ok=True); todo = [(S, k, min(CHUNK, S.N - k)) for k in range(0, S.N, CHUNK) if not (d / f'{k:06}.mkv').exists()]; t = time.time(); done = 0
+    d = S.dir / 'cutouts'; d.mkdir(exist_ok=True); todo = [(S, k, min(CHUNK, S.N - k), only) for k in range(0, S.N, CHUNK) if (not (d / f'{k:06}.mkv').exists() if only is None else any(k <= f < k + CHUNK for f in only))]; t = time.time(); done = 0
     with get_context('spawn').Pool(workers) as p:
         for k, n in p.imap_unordered(_chunk, todo): done += n; print(f'{S.dir.name}: {done} of {sum(a[2] for a in todo)} frames, {done / (time.time() - t):.1f} a second', flush=True)
     print(f'{S.dir.name}: {sum(f.stat().st_size for f in d.iterdir()) / 1e6:.0f} MB for {S.N} frames of {S.W}x{S.H}')

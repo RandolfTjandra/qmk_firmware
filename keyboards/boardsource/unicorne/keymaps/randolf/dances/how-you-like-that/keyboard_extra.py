@@ -1,7 +1,7 @@
 """The full-size cutouts have everybody in them. The screen shows the four leads, so from where the backup dancers come on, only what is
 part of a lead stays. Who is a lead was worked out by leads.py, whose cutouts (work/masks.cache) are used here as a guide."""
 import numpy as np, cv2 as cv
-FIRST, NEAR = 2660, 9  # stage frame, stage pixels
+FIRST, NEAR = 2660, 5  # stage frame, stage pixels
 def extra(P, S, M):
     old = np.memmap(P.dir / 'work/masks.cache', mode='r', shape=M.shape, dtype='uint8')
     for i in range(FIRST, P.N):

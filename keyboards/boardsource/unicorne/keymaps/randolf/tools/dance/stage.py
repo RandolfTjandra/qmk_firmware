@@ -17,10 +17,11 @@ def masks(P_, S_):
     global P, S; P, S = P_, S_; np.memmap(P.work / 'masks.cache', mode='w+', shape=(P.N, H, P.W), dtype='uint8').flush()
     with get_context('fork').Pool(6) as p: p.map(_masks, range(0, S.N, cutouts.CHUNK), chunksize=1)
 def joints(P, S):  # as track.py reads them: in pixels of the uncropped stage picture
-    J = cutouts.Cutouts(S).joints()
+    J = cutouts.Cutouts(S).joints(); cuts = P.cfg.get('source_cuts', []); shot = np.searchsorted(cuts, np.arange(P.N), 'right')
+    near = lambda i: next((i + d for r in range(9) for d in (r, -r) if 0 <= i + d < P.N and shot[i + d] == shot[i] and len(J[S.frame[i + d]])), i)  # nobody's joints found, say with a hand over a face: from the frame closest to it
     with (P.work / 'joints.txt').open('w') as f:
         for i in range(P.N):
-            for p in J[S.frame[i]]:
+            for p in J[S.frame[near(i)]]:
                 q = p.copy(); q[:, 0], q[:, 1] = S.to_stage(i, p[:, 0], p[:, 1]); ok = p[:, 2] > 0; q[~ok] = 0; s = q[q[:, 2] > .15]
                 if len(s) and -40 < np.median(s[:, 0]) < P.W + 40: q[ok, :2] += P.crop; print(i, ' '.join('%.1f %.1f %.2f' % tuple(v) for v in q), file=f)
 def even(im):  # "even_light": the backdrop always the same light grey, whatever the stage lights do

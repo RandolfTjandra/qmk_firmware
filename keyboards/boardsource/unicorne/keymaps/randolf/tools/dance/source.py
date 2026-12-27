@@ -42,7 +42,7 @@ def measure(P, where='video', start=None, windows=None, reach=6):
     raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(video), '-map', '0:v:0', '-fps_mode', 'passthrough', '-vf', f'scale={TINY}:{th}:flags=area,format=gray', '-f', 'rawvideo', '-'], capture_output=True, check=True).stdout; T = np.frombuffer(raw, 'u1').reshape(-1, th, TINY)
     with get_context('fork').Pool(6) as p: e = np.array(p.map(_match, range(P.N), chunksize=30))
     best = e.argmin(axis=1) - REACH; two = np.sort(e, axis=1)[:, :2]; sure = (two[:, 1] - two[:, 0] > .15 * two[:, 1]) & (two[:, 0] < .1); i = np.flatnonzero(sure)
-    off = best[i[np.clip(np.searchsorted(i, np.arange(P.N)), 0, len(i) - 1)]]; off[sure] = best[sure]; frame = np.maximum.accumulate(np.clip(GUESS + off, 0, len(T) - 1))  # a still picture: like its neighbour
+    off = best[i[np.clip(np.searchsorted(i, np.arange(P.N)), 0, len(i) - 1)]]; off[sure] = best[sure]; own = e[np.arange(P.N), off + REACH]; bad = (own > two[:, 0] + .02) & (two[:, 0] < .1); off[bad] = best[bad]; frame = np.maximum.accumulate(np.clip(GUESS + off, 0, len(T) - 1))  # a still picture: like its neighbour
     steps = np.diff(frame); assert steps.max() < 10, 'the stage skips too much of the video'
     if steps.max() > 9: raise SystemExit('the stage and the video do not match')
     got = e[np.arange(P.N), np.clip(frame - GUESS + REACH, 0, 2 * REACH)]
