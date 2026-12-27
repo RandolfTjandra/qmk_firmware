@@ -48,7 +48,7 @@ dance.py report my-dance 1200   # a page with every step, for one frame
 Each step has its own folder in `dances/my-dance/`:
 
 - `source.json` ties the stage to the video. It is measured from the pictures, so it also holds for a video that was cut or cropped first. If the stage came from another file or doesn't start at the beginning, say so in `project.json`: `"source": {"where": "video/original.mkv", "start": 8.8}`.
-- `cutouts/` has one lossless grey picture for every video frame, and everybody's joints. A first look finds who is where, then everybody is cut out again from close by with more contrast. Three minutes take 250 to 400 MB and 15 to 35 minutes to make. `cutouts.py` has `Cutouts(source).masks(a, b)` for reading them. Not committed.
+- `cutouts/` has one lossless grey picture for every video frame, and everybody's joints. A first look finds who is where, then everybody is cut out again from close by with more contrast. Three minutes take 150 to 400 MB, and 15 to 45 minutes to make on an M1. `cutouts.py` has `Cutouts(source).masks(a, b)` for reading them. Not committed.
 - `paths/VERSION.json` is a camera path in video pixels and seconds. `build` writes it. It knows nothing about the keyboard but the shape of its window.
 - `keyboard/` is what the keyboard needs: the small stage and the `dance_VERSION.h` files. It leaves `work/` and `out/` alone. Not committed.
 
