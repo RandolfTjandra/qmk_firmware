@@ -7,6 +7,7 @@
   dance.py cutouts NAME                                                cut everybody out of every frame of the video, at its own size (cutouts.py)
   dance.py keyboard NAME [VERSION ...]                                 draw the screens from those cutouts and the camera paths, into keyboard/ (stage.py)
   dance.py against NAME [VERSION ...]                                  where those differ most from the screens in out/ (against.py)
+  dance.py preview NAME                                                draw them, and make pages that play them next to the video and the screens in out/
   dance.py room NAME                                                   camera never moves: check the cutouts against the empty room (after fill)
   dance.py bones NAME                                                  fill in bodies and legs the cutouts miss, from everybody's joints (after room)
   dance.py sharp NAME [VERSION ...]                                    cut everybody out again from the video itself, close up; with versions: only who those cameras miss
@@ -80,14 +81,20 @@ def sound(P, video=None):  # the music under both videos; the page starts with i
     video = video or next(f for f in (P.dir / 'video').iterdir() if f.suffix.lower() in ('.mp4', '.mov', '.m4v', '.webm', '.mkv'))
     for f in ('footage.mp4', 'cutouts.mp4'):
         run('ffmpeg', '-y', '-v', 'error', '-i', P.out / f, '-ss', P.cfg['video_start'], '-t', P.N / FPS, '-i', video, '-map', '0:v', '-map', '1:a:0?', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', P.out / ('_' + f)); (P.out / ('_' + f)).replace(P.out / f)
-def pages(P):
+def pages(P, was=None):  # was: a folder with the screens from before, to show next to these
     b = lambda f: base64.b64encode(f.read_bytes()).decode(); vs = [v for v in P.versions if (P.out / f'camera_{v}.json').exists()]; others = {l: f for l, f in P.cfg.get('compare', {}).items() if (P.dir / f).exists()}
     for k, (label, f) in enumerate(others.items()): panel(P, P.dir / f, f'other{k}')
-    meta = 'const META=' + json.dumps({'name': P.name, 'title': P.cfg['title'], 'labels': P.cfg.get('labels', {}), 'screens': P.cfg.get('screens', {}), 'w': P.W, 'h': H, 'n': P.N, 'fps': FPS, 'sound': b'audio' in run('ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type', P.out / 'footage.mp4', capture_output=True).stdout}) + ';\n'
-    (P.out / 'data.js').write_text(meta + 'const CAMS={' + ','.join('%s:{cam:%s,oled:"%s"}' % (json.dumps(v), (P.out / f'camera_{v}.json').read_text(), b(P.out / f'frames_{v}.bin')) for v in vs) + '};\n')
+    meta = 'const META=' + json.dumps({'name': P.name + ('-full' if was else ''), 'title': P.cfg['title'], 'labels': P.cfg.get('labels', {}), 'screens': P.cfg.get('screens', {}), 'w': P.W, 'h': H, 'n': P.N, 'fps': FPS, 'sound': b'audio' in run('ffprobe', '-v', 'error', '-show_entries', 'stream=codec_type', P.out / 'footage.mp4', capture_output=True).stdout}) + ';\n'
+    (P.out / 'data.js').write_text(meta + 'const CAMS={' + ','.join('%s:{cam:%s,oled:"%s"%s}' % (json.dumps(v), (P.out / f'camera_{v}.json').read_text(), b(P.out / f'frames_{v}.bin'), ',was:"%s"' % b(was / f'frames_{v}.bin') if was and (was / f'frames_{v}.bin').exists() else '') for v in vs) + '};\n')
     (P.out / 'screens.js').write_text(meta + 'const SCREENS=' + json.dumps([[l, '', b(P.out / f'screen_other{k}.bin')] for k, l in enumerate(others)] + [[P.cfg.get('labels', {}).get(v) or v.capitalize(), v, b(P.out / f'screen_{v}.bin')] for v in vs]) + ';\n')
     for f in ('camera.html', 'compare.html'): shutil.copy(HERE / f, P.out)
     print('open', P.out / 'camera.html')
+def preview(name):  # the pages for the screens from the full-size cutouts, with the ones in out/ next to them
+    import stage
+    stage.make(name); P = stage.draw(name); O = Project(name)
+    for v in P.versions: shutil.copy(O.out / f'camera_{v}.json', P.out); panel(P, P.out / f'dance_{v}.h', v)
+    P.cfg['compare'] = {'Before: ' + (P.cfg.get('labels', {}).get(v) or v.capitalize()): f'out/dance_{v}.h' for v in ('balanced',) if v in P.versions}
+    shutil.copy(O.out / 'footage.mp4', P.out); video(P, 'cutouts.mp4', _picture, P.W * 2, H * 2, 'gray'); sound(P); pages(P, O.out)
 def keep(a):
     P = Project(a.name); k = P.dir / 'kept'; k.mkdir(exist_ok=True); to = [k / f'shots_{a.version}_{a.label}.py', k / f'camera_{a.version}_{a.label}.json']
     if any(t.exists() for t in to): sys.exit(f'{a.label} is already there; pick another label')
@@ -99,6 +106,7 @@ if __name__ == '__main__':
     q = s.add_parser('cutouts'); q.add_argument('name')
     q = s.add_parser('keyboard'); q.add_argument('name'); q.add_argument('versions', nargs='*')
     q = s.add_parser('against'); q.add_argument('name'); q.add_argument('versions', nargs='*')
+    q = s.add_parser('preview'); q.add_argument('name')
     q = s.add_parser('report'); q.add_argument('name'); q.add_argument('frame', type=int)
     q = s.add_parser('fill'); q.add_argument('name'); q.add_argument('--until', type=int, help='leave frames from here on alone')
     q = s.add_parser('sound'); q.add_argument('name'); q.add_argument('video', nargs='?')
@@ -115,6 +123,7 @@ if __name__ == '__main__':
     elif a.do == 'cutouts': import cutouts; cutouts.run(source.Source(a.name))
     elif a.do == 'keyboard': import stage; stage.make(a.name); stage.draw(a.name, a.versions)
     elif a.do == 'against': import against; against.run(a.name, a.versions)
+    elif a.do == 'preview': preview(a.name)
     elif a.do == 'report': import report; f = report.OUT / 'notes.json'; report.page(a.name, a.frame, json.loads(f.read_text()) if f.exists() else {'dances': [a.name]})
     elif a.do == 'room': import room; room.run(Project(a.name))
     elif a.do == 'bones': import bones; bones.run(Project(a.name))
