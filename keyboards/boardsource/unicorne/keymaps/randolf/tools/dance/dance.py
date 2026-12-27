@@ -60,7 +60,11 @@ def _frame(a):
     view = lambda m: cv.resize(cv.warpAffine(m, np.array([[k, 0, x - k * 64], [0, k, top]]), (128, ROWS * 4), flags=cv.INTER_LINEAR | cv.WARP_INVERSE_MAP), (32, ROWS), interpolation=cv.INTER_AREA)
     m, sk = mattes.matte(P, i); body = view(m) > 107; inside = cv.erode(body.astype('uint8'), np.ones((3, 3), 'uint8'), borderType=cv.BORDER_CONSTANT, borderValue=0) > 0
     _, l, st, _ = cv.connectedComponentsWithStats(((view(sk) > 91) & inside).astype('uint8'), connectivity=4); ok = st[:, 4] > 2; ok[0] = False  # no pinholes
-    return np.packbits(body & ~ok[l], axis=-1, bitorder='little').tobytes()
+    out = (body & ~ok[l]).astype('uint8')
+    if P.cfg.get('shoes') == 'heels':
+        import heels; heels.draw(out, P.heels, lambda p: (int((p[0] - x) * 32 / width + 16), int((p[1] - top) * 32 / width)))
+        _, l, st, _ = cv.connectedComponentsWithStats(out, connectivity=8); out[(st[:, 4] < 4)[l]] = 0  # specks
+    return np.packbits(out, axis=-1, bitorder='little').tobytes()
 def panel(P, dance, tag):  # what the keyboard's own code shows for a dance.h
     with tempfile.TemporaryDirectory() as t:
         for f in ('panel.c', 'scene.c', 'kit.h'): shutil.copy(HERE / f, t)

@@ -45,6 +45,10 @@ Clothes are white and bare skin is black with an outline. The skin colour is lea
 
 With versions, `dance.py sharp my-dance first`, it only cuts out the people those cameras are on and who are missing, into `work/masks_members.cache`. Put `MASKS = 'masks_members.cache'` in their shots files to use it.
 
+### High heels
+
+`"shoes": "heels"` in `project.json`, for black shoes on a lighter floor. A heel is thinner than a keyboard pixel, so it disappears when the picture shrinks. This finds the shoes near everybody's ankles, makes them solid, takes the floor's reflection away, and draws each heel seen from the side as a line one keyboard pixel wide.
+
 ### Videos whose camera never moves
 
 - `dance.py fill my-dance`, then `dance.py room my-dance`: works out what the empty room looks like and checks every cutout against it. It puts back hands, hair, shoes and whole people that were missed, and takes out bits of wall or window that stuck to somebody. The first cutouts are kept in `work/masks_first.cache`.

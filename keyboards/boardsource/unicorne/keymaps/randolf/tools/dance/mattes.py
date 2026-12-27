@@ -1,4 +1,4 @@
-"""The cut-out dancers on the whole stage: matte(P, i) = (body, skin)."""
+"""The cut-out dancers on the whole stage: matte(P, i) = (body, skin); P.heels = the heels in that frame, if the project has any."""
 import importlib.util
 import numpy as np, cv2 as cv
 from project import H
@@ -29,6 +29,7 @@ def ready(P):  # what every frame needs, read once before several workers start
     _room(P); skin.ready(P)
     if P.cfg.get('legs') or P.cfg.get('skin_places'): import bones; bones.ready(P)
     if P.cfg.get('bare') and not hasattr(P, '_joints'): import members, track; P._joints = track.joints(P); P._who = np.load(P.work / 'members.npy'); P._names = members.members(P, {'who': importlib.import_module('shots_balanced').who})
+    if P.cfg.get('shoes') == 'heels': import heels; heels.ready(P); heels.steady(P)
 def legs(P, i, color):  # bare legs are skin whatever the light does to their colour, unless something dark is in front
     import bones; bones.ready(P); return bones.legs(P, i) & (color.max(axis=2) > 62)
 def bare(P, i):
@@ -63,11 +64,15 @@ def matte(P, i):
     if P.cfg.get('bare'): sk = np.where(bare(P, i), sk, 0).astype(sk.dtype)
     if P.cfg.get('skin_places'): import bones; bones.ready(P); sk = np.where(bones.bare(P, i) & (skin.lit(P, i, color).max(axis=2) > P.cfg.get('skin_light', 0)), sk, 0).astype('uint8')
     if P.cfg.get('legs') == 'bare': sk = np.where(legs(P, i, color), 255, sk).astype('uint8')
-    return m * ok[l], sk
+    m = m * ok[l]; P.heels = []
+    if P.cfg.get('shoes') == 'heels': import heels; m, shoe, P.heels = heels.find(P, i, m); sk = np.where(shoe, 0, sk).astype('uint8'); P.heels = P._heels[i] if getattr(P, '_heels', None) else P.heels
+    return m, sk
 def stage_picture(P, i):
     """The whole stage at double size, clothes white and skin black with an outline."""
     m, sk = matte(P, i); up = lambda a: cv.resize(a, None, fx=2, fy=2, interpolation=cv.INTER_CUBIC); body = up(m) > 107
     inside = cv.erode(body.astype('uint8'), np.ones((3, 3), 'uint8'), iterations=3) > 0
     dark = cv.morphologyEx(((cv.GaussianBlur(up(sk), (0, 0), 1.6) > 110) & inside).astype('uint8'), cv.MORPH_OPEN, cv.getStructuringElement(cv.MORPH_ELLIPSE, (9, 9)))
     _, l, st, _ = cv.connectedComponentsWithStats(dark); ok = st[:, 4] > 90; ok[0] = False
-    return (body & ~ok[l]).astype('uint8') * 255
+    out = (body & ~ok[l]).astype('uint8')
+    for a, b in P.heels: cv.line(out, *[(round(2 * p[0]), round(2 * p[1])) for p in (a, b)], 1, 3)
+    return out * 255

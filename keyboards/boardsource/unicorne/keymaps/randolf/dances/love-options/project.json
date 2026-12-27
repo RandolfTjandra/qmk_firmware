@@ -18,6 +18,7 @@
   "screens": {"IDLE_LOVEOPTIONS": "balanced"},
   "track": true,
   "legs": "bare",
+  "shoes": "heels",
   "still": [
     [
       366,
