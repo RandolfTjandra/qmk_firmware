@@ -26,7 +26,7 @@ typedef struct {
 #define LOVEOPTIONS_DANCE 0, {IDLE_LOVEOPTIONS, IDLE_LOVEOPTIONS}
 #define ABRACADABRA_DANCE 0, {IDLE_ABRACADABRA, IDLE_ABRACADABRA}
 static const song_dance_t song_dances[] = {
-    {0xeeb45841, WANNABE_DANCE},  // WANNABE — ITZY
+    {0xeeb45841, 1157, {IDLE_BALANCED, IDLE_BALANCED}}, // WANNABE — ITZY
     {0xda91fa70, WANNABE_DANCE},  // WANNABE (English Version) — ITZY
     {0x9e5a515a, WANNABE_DANCE},  // WANNABE (Inst.) — ITZY
     {0xe99f5563, LIKETHAT_DANCE}, // How You Like That — BLACKPINK
