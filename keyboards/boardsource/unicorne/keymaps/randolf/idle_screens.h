@@ -61,7 +61,6 @@ enum {
     IDLE_KNITTING,  // knitting: a stitch per key; the scarf knits ランドルフ, then hearts
     IDLE_AQUARIUM,  // aquarium: keys drop food and the fish race to it
     IDLE_PENDULUM,  // pendulum wave: fourteen pendulums drift into waves and line up again
-    IDLE_WANNABE,   // ITZY WANNABE, continuous pan between dancers
     IDLE_BALANCED,  // ITZY WANNABE, following whoever dances the most, with quick pans
     IDLE_LIKETHAT,  // BLACKPINK How You Like That, following whoever dances the most, with quick pans
     IDLE_DDD,       // EXID DDD, following whoever dances the most, with quick pans
@@ -71,7 +70,7 @@ enum {
 };
 
 // Mega screens take most of the flash (about 1.4 MB each), so only one of them can be switched on.
-#define IDLE_MEGA(X) X(IDLE_WANNABE) X(IDLE_BALANCED) X(IDLE_LIKETHAT) X(IDLE_DDD) X(IDLE_LOVEOPTIONS) X(IDLE_ABRACADABRA)
+#define IDLE_MEGA(X) X(IDLE_BALANCED) X(IDLE_LIKETHAT) X(IDLE_DDD) X(IDLE_LOVEOPTIONS) X(IDLE_ABRACADABRA)
 
 #define IDLE_BUF_SIZE 512 // 128x32 raw OLED buffer
 

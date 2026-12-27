@@ -20,7 +20,7 @@ typedef struct {
     uint8_t  screens[2]; // the screens with this dance; the one that's switched on is shown
 } song_dance_t;
 
-#define WANNABE_DANCE 500, {IDLE_WANNABE, IDLE_BALANCED}
+#define WANNABE_DANCE 500, {IDLE_BALANCED, IDLE_BALANCED}
 #define LIKETHAT_DANCE 6000, {IDLE_LIKETHAT, IDLE_LIKETHAT}
 #define DDD_DANCE -200, {IDLE_DDD, IDLE_DDD}
 #define LOVEOPTIONS_DANCE 0, {IDLE_LOVEOPTIONS, IDLE_LOVEOPTIONS}

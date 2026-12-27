@@ -162,20 +162,17 @@ then. Typing **ran** swaps it to the **ID card** (`randolf_idcard.h`, QR to GitH
 | 46 | Sleepy cat | | 52 | Knitting |
 | 47 | Heart monitor | | 53 | Aquarium |
 | 48 | Bouncing name tag | | 54 | Pendulum wave |
-| | | | 55 | WANNABE · original (mega) |
-| | | | 56 | WANNABE (mega) |
-| | | | 57 | How You Like That (mega) |
-| | | | 58 | DDD (mega) |
-| | | | 59 | Love Options (mega) |
-| | | | 60 | Abracadabra (mega) |
+| | | | 55 | WANNABE (mega) |
+| | | | 56 | How You Like That (mega) |
+| | | | 57 | DDD (mega) |
+| | | | 58 | Love Options (mega) |
+| | | | 59 | Abracadabra (mega) |
 
-Screen 55 plays the full dance at 20 fps. A single portrait view pans between dancers and pulls back during crossings. It runs 188 seconds. The [local player](mockups/new_screens/dancer11/player.html) includes chapter jumps.
-
-Screens 56 to 60 are made from dance videos with fan-cam, a separate project: it cuts out the dancers, moves a camera between them and exports the result here (`fan-cam.json` says what each one is). Each dance has one camera at a time; exporting another replaces it. In Abracadabra the screen cuts where the video does.
+Screens 55 to 59 are made from dance videos with fan-cam, a separate project: it cuts out the dancers, moves a camera between them and exports the result here (`fan-cam.json` says what each one is). Each dance has one camera at a time; exporting another replaces it. In Abracadabra the screen cuts where the video does.
 
 In the picker, the big preview of these screens links to their pages on the fan-cam site.
 
-**In time with the song:** when a dance's song plays in Apple Music, the right screen switches to the dance and follows the music, also after pausing or jumping around in the song, and keeps going when nobody is typing. When the music stops, the usual screen comes back; typing "kai" leaves the dance until the song next starts. It needs that song's dance in the build (either WANNABE screen will do for WANNABE) and [qmk-now-playing](https://github.com/RandolfTjandra/qmk-now-playing) running. Songs and their start offsets are in `song_dance.h`. If it looks early or late to you, `qmk-now-playing nudge 100` moves the dance 100 ms earlier (negative = later) without reflashing. Check: `python3 tools/preview/dance_sync.py`.
+**In time with the song:** when a dance's song plays in Apple Music, the right screen switches to the dance and follows the music, also after pausing or jumping around in the song, and keeps going when nobody is typing. When the music stops, the usual screen comes back; typing "kai" leaves the dance until the song next starts. It needs that song's dance in the build and [qmk-now-playing](https://github.com/RandolfTjandra/qmk-now-playing) running. Songs and their start offsets are in `song_dance.h`. If it looks early or late to you, `qmk-now-playing nudge 100` moves the dance 100 ms earlier (negative = later) without reflashing. Check: `python3 tools/preview/dance_sync.py`.
 
 **Playing to the end:** once a dance is going it plays to its last frame, even if you stop typing. Then it stops there and the screen can switch off, or it starts again if you're typing. If its turn comes up while you're away, it waits for your next key.
 

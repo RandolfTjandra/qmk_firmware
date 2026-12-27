@@ -58,7 +58,6 @@ static const bool idle_screen_on[IDLE_SCREENS] = {
     [IDLE_KNITTING] = true,
     [IDLE_AQUARIUM] = true,
     [IDLE_PENDULUM] = false,
-    [IDLE_WANNABE] = false,
     [IDLE_BALANCED] = false,
     [IDLE_LIKETHAT] = true,
     [IDLE_DDD] = false,
@@ -69,7 +68,6 @@ static const bool idle_screen_on[IDLE_SCREENS] = {
 // Play order; after boot the keyboard starts on the first one that's switched on.
 static const uint8_t idle_order[] = {
     IDLE_VI,
-    IDLE_WANNABE,
     IDLE_BALANCED,
     IDLE_LIKETHAT,
     IDLE_DDD,

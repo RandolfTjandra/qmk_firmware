@@ -2744,7 +2744,6 @@ void idle_scene_boot(const idle_in_t *in); // screens/boot.c
 void idle_scene_antfarm(const idle_in_t *in); // screens/antfarm.c
 void idle_scene_knitting(const idle_in_t *in); // screens/knitting.c
 void idle_scene_aquarium(const idle_in_t *in); // screens/aquarium.c
-void idle_scene_wannabe(const idle_in_t *in); // screens/wannabe.c
 void idle_scene_balanced(const idle_in_t *in); // screens/balanced.c
 void idle_scene_likethat(const idle_in_t *in); // screens/likethat.c
 void idle_scene_ddd(const idle_in_t *in); // screens/ddd.c
@@ -2829,7 +2828,6 @@ void idle_render(uint8_t screen, const idle_in_t *in, uint8_t *raw) {
         SCREEN(IDLE_ANTFARM, idle_scene_antfarm);
         SCREEN(IDLE_KNITTING, idle_scene_knitting);
         SCREEN(IDLE_AQUARIUM, idle_scene_aquarium);
-        SCREEN(IDLE_WANNABE, idle_scene_wannabe);
         SCREEN(IDLE_BALANCED, idle_scene_balanced);
         SCREEN(IDLE_LIKETHAT, idle_scene_likethat);
         SCREEN(IDLE_DDD, idle_scene_ddd);
