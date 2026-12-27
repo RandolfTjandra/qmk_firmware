@@ -33,6 +33,29 @@ What has worked:
 - Follow the action. Equal time for everyone comes second.
 - Leave room for arms. `ARMS = .36` eases a close-up back when they'd be cut off.
 
+## Full-size cutouts
+
+The cutouts `new` makes are only as tall as the 400-pixel stage. For better ones, made from the video at its own size and usable for anything else later:
+
+```sh
+dance.py source my-dance        # which video frame, and which part of it, every stage frame is
+dance.py cutouts my-dance       # everybody, in every frame of the video. Carries on where it stopped
+dance.py keyboard my-dance      # the keyboard's screens from them, with the camera paths there are
+dance.py against my-dance       # how those differ from the screens in out/, with pictures of the biggest changes
+dance.py report my-dance 1200   # a page with every step, for one frame
+```
+
+Each step has its own folder in `dances/my-dance/`:
+
+- `source.json` ties the stage to the video. It is measured from the pictures, so it also holds for a video that was cut or cropped first. If the stage came from another file or doesn't start at the beginning, say so in `project.json`: `"source": {"where": "video/original.mkv", "start": 8.8}`.
+- `cutouts/` has one lossless grey picture for every video frame, and everybody's joints. A first look finds who is where, then everybody is cut out again from close by with more contrast. Three minutes take 250 to 400 MB and 15 to 35 minutes to make. `cutouts.py` has `Cutouts(source).masks(a, b)` for reading them. Not committed.
+- `paths/VERSION.json` is a camera path in video pixels and seconds. `build` writes it. It knows nothing about the keyboard but the shape of its window.
+- `keyboard/` is what the keyboard needs: the small stage and the `dance_VERSION.h` files. It leaves `work/` and `out/` alone. Not committed.
+
+`"repairs": ["room", "bones", "still"]` in `project.json` says which of the repairs below still run on these cutouts. Start with none: with better cutouts, filling in from the joints did more harm than good. `"still"` only removes things on the floor. A `keyboard_extra.py` with `extra(project, source, masks)` can change the small cutouts by hand, to leave out backup dancers for example.
+
+The camera is still planned on the small stage, so a new dance needs `new` first.
+
 ## Settings
 
 Clothes are white and bare skin is black with an outline. The skin colour is learned from the video, from the dancers' faces, and again every few seconds as the light changes (`skin.py`; delete `work/skin.npy` to learn it again). In `project.json`, `"skin": "warm"` uses fixed colours for ordinary light instead, and `false` gives solid silhouettes. `fill_gaps` recovers missed limbs and clothes, but only against a plain light grey wall. `height_range` is how tall a dancer can be on the 400-pixel stage. `compare` adds other `dance.h` files to the comparison page. `fixes_VERSION.json` can hold single corrections: `[{"from": 12, "to": 14, "x": 300, "width": 90}]`. A `touchup.py` with `touch_up(frame, matte)` can repair frames by hand.

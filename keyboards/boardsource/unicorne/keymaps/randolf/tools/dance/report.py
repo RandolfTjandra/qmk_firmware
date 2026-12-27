@@ -1,4 +1,5 @@
-"""How a dance gets from the video to the keyboard, step by step, with pictures from the dances themselves. dance.py report NAME FRAME [NAME ...]
+"""How a dance gets from the video to the keyboard, step by step, with pictures from the dances themselves. dance.py report NAME FRAME
+What was measured and seen goes in dances/report/notes.json: {intro, after, table, dances}, see page().
 Writes dances/report/index.html. It has frames of the videos in it, so it stays on this computer (git-ignored)."""
 import html, json, subprocess
 import numpy as np, cv2 as cv
@@ -38,7 +39,7 @@ def page(name, i, notes):
     """notes: {'intro': html, 'after': html, 'table': [[...]], 'dances': [name, ...]} what was measured and seen, written by hand."""
     OUT.mkdir(exist_ok=True); P, S, c, f, k = steps(name, i); e = html.escape; fig = lambda src, cap, cls='': f'<figure><a href="{src}"><img src="{src}" class="{cls}" alt="{e(cap)}" loading="lazy"></a><figcaption>{e(cap)}</figcaption></figure>'; s = lambda n, h, t, *g: f'<section><b>{n}</b><div><h2>{e(h)}</h2><p>{e(t)}</p>{"".join(g)}</div></section>'
     body = [s(1, 'The video', f'{S.W} x {S.H}, {S.fps:.2f} frames a second, {S.N} frames. This is {int(k["seconds"]) // 60}:{k["seconds"] % 60:04.1f} into the dance.', fig(f['video'], 'One frame, untouched')),
-        s(2, 'First look: who is where', f'A small look at the whole frame finds the people (light shapes) and their joints (dots): {k["people"]} here. Each orange box becomes a close-up; a red box is somebody who needed a second one.', fig(f['found'], 'What the first look found, and the close-ups it asks for')),
+        s(2, 'First look: who is where', f'A small look at the whole frame finds the people (light shapes) and their joints (dots): {k["people"]} here. Each blue box becomes a close-up; a red box is somebody who needed a second one.', fig(f['found'], 'What the first look found, and the close-ups it asks for')),
         s(3, 'Close-ups', f'Everybody is cut out again from close by, at full size and with more contrast, so white clothes stand out from a white wall. {k["asks"]} looks for this frame.', fig(f['closeups'], 'For each close-up: the picture, with more contrast, the cutout')),
         s(4, 'The full cutout, kept', 'The pieces go back together at the size of the video. This is made once for every frame of the video and kept, for any output later.', fig(f['full'], f'The cutout, {S.W} x {S.H}'), fig(f['zoom'], 'The same place: the video, the cutout before, the cutout now')),
         s(5, 'The camera path', "Kept on its own, in the video's own pixels and seconds. The cutouts don't know about it, and it doesn't care what shape the output is.", fig(f['camera'], 'The camera\'s window on this frame'), f'<figure>{path_chart(S, c, i)}<figcaption>Left to right across the picture (up and down here) over the whole dance; the band is the width of the window, the white line is this frame</figcaption></figure>'),
