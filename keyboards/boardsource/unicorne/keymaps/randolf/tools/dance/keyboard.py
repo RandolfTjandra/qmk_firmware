@@ -17,10 +17,10 @@ def frame(P, i, x, top, width, m, sk):
     return np.packbits(out, axis=-1, bitorder='little').tobytes()
 def _frames(i): m, sk = mattes.matte(P, i); return [frame(P, i, c['x'][i], c['top'][i], c['width'][i], m, sk) for c in CAMS]
 def cutouts_for(v): return getattr(importlib.import_module('shots_' + v), 'MASKS', 'masks.cache')
-def draw(P_, cams, workers=8):
+def draw(P_, cams, workers=8, masks=None):
     """cams: {version: path in stage pixels}. Every version of one dance from the same cutouts at once: finding the skin is the slow part."""
     global P, CAMS; P = P_; P.out.mkdir(parents=True, exist_ok=True); sets = {}
-    for v in cams: sets.setdefault(cutouts_for(v), []).append(v)
+    for v in cams: sets.setdefault(masks or cutouts_for(v), []).append(v)
     for f, vs in sets.items():
         P.use(f); mattes.ready(P); CAMS = [cams[v] for v in vs]
         with get_context('fork').Pool(workers) as p: rows = p.map(_frames, range(P.N), chunksize=40)

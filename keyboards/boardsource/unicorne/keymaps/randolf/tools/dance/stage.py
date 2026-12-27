@@ -1,0 +1,53 @@
+"""The keyboard's small stage (400 pixels high, 20 frames a second), made from the full-size cutouts and the video. dance.py keyboard NAME
+Everything goes to dances/NAME/keyboard/, apart from work/ and out/ of the older way. The repairs that only matter at this size come after: "repairs" in
+project.json, any of "room" and "bones", in that order; and a dance can have its own keyboard_extra.py with extra(P, S, M) to change the cutouts M first."""
+import importlib.util, json, shutil, subprocess
+from multiprocessing import get_context
+import numpy as np, cv2 as cv
+from project import FPS, H, Project
+import cutouts, keyboard, path, source
+def shrink(S, i, m): x, y, w, h = np.round(S.window[i]).astype(int); return cv.resize(m[y:y + h, x:x + w], (S.SW, H), interpolation=cv.INTER_AREA)
+def _masks(k):  # every stage frame whose video frame is in chunk k
+    i = np.flatnonzero((S.frame >= k) & (S.frame < k + cutouts.CHUNK))
+    if len(i):
+        M = np.memmap(P.work / 'masks.cache', mode='r+', shape=(P.N, H, P.W), dtype='uint8'); a, b = S.frame[i[0]], S.frame[i[-1]] + 1; at = i[0]
+        for f, m in enumerate(cutouts.Cutouts(S).masks(a, b), a):
+            while at <= i[-1] and S.frame[at] == f: M[at] = shrink(S, at, m); at += 1
+def masks(P_, S_):
+    global P, S; P, S = P_, S_; np.memmap(P.work / 'masks.cache', mode='w+', shape=(P.N, H, P.W), dtype='uint8').flush()
+    with get_context('fork').Pool(6) as p: p.map(_masks, range(0, S.N, cutouts.CHUNK), chunksize=1)
+def joints(P, S):  # as track.py reads them: in pixels of the uncropped stage picture
+    J = cutouts.Cutouts(S).joints()
+    with (P.work / 'joints.txt').open('w') as f:
+        for i in range(P.N):
+            for p in J[S.frame[i]]:
+                q = p.copy(); q[:, 0], q[:, 1] = S.to_stage(i, p[:, 0], p[:, 1]); ok = p[:, 2] > 0; q[~ok] = 0; s = q[q[:, 2] > .15]
+                if len(s) and -40 < np.median(s[:, 0]) < P.W + 40: q[ok, :2] += P.crop; print(i, ' '.join('%.1f %.1f %.2f' % tuple(v) for v in q), file=f)
+def even(im):  # "even_light": the backdrop always the same light grey, whatever the stage lights do
+    s = cv.resize(im, (192, 108), interpolation=cv.INTER_AREA).reshape(-1, 3).astype(float); y = s.mean(axis=1); wall = np.maximum(s[(y >= np.percentile(y, 70)) & (y <= np.percentile(y, 92))].mean(axis=0), 5)
+    return cv.LUT(im, np.stack([np.clip(np.arange(256) * (190 / v), 0, 255) for v in wall], axis=1).astype('u1').reshape(256, 1, 3))
+def _pictures(a):  # colours, straight from the video
+    k, e = a; i = np.arange(k, e); f = S.frame[k]; n = S.frame[e - 1] - f + 1; seek = ['-ss', f'{(f - .5) / S.fps:.5f}'] if f else []; ox, oy = P.crop
+    p = subprocess.Popen(['ffmpeg', '-v', 'error', '-threads', '3', *seek, '-i', str(S.video), '-map', '0:v:0', '-fps_mode', 'passthrough', '-frames:v', str(n), '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-'], stdout=subprocess.PIPE)
+    for g in range(f, f + n):
+        im = np.frombuffer(p.stdout.read(S.W * S.H * 3), 'u1').reshape(S.H, S.W, 3); at = i[S.frame[i] == g]
+        if len(at) and P.cfg.get('even_light'): im = even(im)
+        for j in at:
+            c = np.zeros((H + oy, P.W + ox, 3), 'u1'); c[oy:, ox:] = shrink(S, j, im); cv.imwrite(str(P.work / 'stage' / f'{j:04}.jpg'), c, [cv.IMWRITE_JPEG_QUALITY, 96])
+    p.stdout.close(); p.wait()
+def pictures(P_, S_):
+    global P, S; P, S = P_, S_; (P.work / 'stage').mkdir(exist_ok=True)
+    with get_context('fork').Pool(3) as p: p.map(_pictures, [(k, min(P.N, k + 200)) for k in range(0, P.N, 200)], chunksize=1)
+def make(name, fresh=False):
+    """The stage for this dance, repaired and ready to draw."""
+    P = Project(name, 'keyboard/work', 'keyboard/out'); S = source.Source(name); w = P.work
+    if fresh or not (w / 'stage').exists(): shutil.rmtree(w, ignore_errors=True); w.mkdir(parents=True); pictures(P, S)
+    for f in w.glob('*'):
+        if f.is_file() and f.name not in ('members.npy',): f.unlink()  # all made from the cutouts, so all made again
+    if P.cfg.get('bare') and not (w / 'members.npy').exists(): shutil.copy2(P.dir / 'work/members.npy', w)  # who is who, from dance.py members
+    masks(P, S); joints(P, S); e = P.dir / 'keyboard_extra.py'
+    if e.exists(): s = importlib.util.spec_from_file_location('keyboard_extra', e); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); M = np.memmap(w / 'masks.cache', mode='r+', shape=(P.N, H, P.W), dtype='uint8'); m.extra(P, S, M); M.flush()
+    if P.cfg.get('still') or P.cfg.get('shoes') == 'heels': import room; room.empty(P)
+    for r in P.cfg.get('repairs', []): importlib.import_module(r).run(P)
+    return P, S
+def draw(name, versions=None): P = Project(name, 'keyboard/work', 'keyboard/out'); S = source.Source(name); keyboard.draw(P, {v: path.to_stage(S, path.load(P, v)) for v in versions or P.versions}, masks='masks.cache'); return P

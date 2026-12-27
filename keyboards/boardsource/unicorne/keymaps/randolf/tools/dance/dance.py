@@ -4,6 +4,9 @@
   dance.py new NAME VIDEO [--start S] [--seconds S] [--crop X,Y,W,H]   cut the dancers out and draw up a first camera path
   dance.py build NAME [VERSION ...]                                    redraw after editing shots_VERSION.py, and refresh the pages
   dance.py source NAME                                                 measure which video frame and part of it each stage frame shows (new does this too)
+  dance.py cutouts NAME                                                cut everybody out of every frame of the video, at its own size (cutouts.py)
+  dance.py keyboard NAME [VERSION ...]                                 draw the screens from those cutouts and the camera paths, into keyboard/ (stage.py)
+  dance.py against NAME [VERSION ...]                                  where those differ most from the screens in out/ (against.py)
   dance.py room NAME                                                   camera never moves: check the cutouts against the empty room (after fill)
   dance.py bones NAME                                                  fill in bodies and legs the cutouts miss, from everybody's joints (after room)
   dance.py sharp NAME [VERSION ...]                                    cut everybody out again from the video itself, close up; with versions: only who those cameras miss
@@ -93,6 +96,9 @@ if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = p.add_subparsers(dest='do', required=True)
     q = s.add_parser('new'); q.add_argument('name'); q.add_argument('video'); q.add_argument('--start', type=float, default=0); q.add_argument('--seconds', type=float); q.add_argument('--crop')
     q = s.add_parser('source'); q.add_argument('name')
+    q = s.add_parser('cutouts'); q.add_argument('name')
+    q = s.add_parser('keyboard'); q.add_argument('name'); q.add_argument('versions', nargs='*')
+    q = s.add_parser('against'); q.add_argument('name'); q.add_argument('versions', nargs='*')
     q = s.add_parser('fill'); q.add_argument('name'); q.add_argument('--until', type=int, help='leave frames from here on alone')
     q = s.add_parser('sound'); q.add_argument('name'); q.add_argument('video', nargs='?')
     q = s.add_parser('room'); q.add_argument('name')
@@ -105,6 +111,9 @@ if __name__ == '__main__':
     elif a.do == 'sound': P = Project(a.name); sound(P, a.video); pages(P)
     elif a.do == 'fill': P = Project(a.name); track.fill(P, a.until)
     elif a.do == 'source': source.measure(Project(a.name), **json.loads((DANCES / a.name / 'project.json').read_text()).get('source', {}))
+    elif a.do == 'cutouts': import cutouts; cutouts.run(source.Source(a.name))
+    elif a.do == 'keyboard': import stage; stage.make(a.name); stage.draw(a.name, a.versions)
+    elif a.do == 'against': import against; against.run(a.name, a.versions)
     elif a.do == 'room': import room; room.run(Project(a.name))
     elif a.do == 'bones': import bones; bones.run(Project(a.name))
     elif a.do == 'sharp': import sharp; P = Project(a.name); sharp.followed(P, a.versions) if a.versions else sharp.run(P)

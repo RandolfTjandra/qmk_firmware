@@ -17,6 +17,7 @@
   "fill_gaps": false,
   "screens": {"IDLE_LOVEOPTIONS": "balanced"},
   "track": true,
+  "repairs": ["bones"],
   "legs": "bare",
   "shoes": "heels",
   "still": [

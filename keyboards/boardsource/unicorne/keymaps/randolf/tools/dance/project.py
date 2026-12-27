@@ -6,8 +6,8 @@ sys.dont_write_bytecode = True; cv.setNumThreads(1)
 HERE = Path(__file__).resolve().parent; DANCES = HERE.parent.parent / 'dances'
 H, FPS, ROWS = 400, 20, 122  # stage height in pixels, frames a second, rows of the 128 used by the dancer (the rest is floor)
 class Project:
-    def __init__(s, name):
-        s.name = name; s.dir = DANCES / name; s.work = s.dir / 'work'; s.out = s.dir / 'out'; s.out.mkdir(exist_ok=True)
+    def __init__(s, name, work='work', out='out'):
+        s.name = name; s.dir = DANCES / name; s.work = s.dir / work; s.out = s.dir / out; s.out.mkdir(parents=True, exist_ok=True)
         s.cfg = c = json.loads((s.dir / 'project.json').read_text()); s.W, s.N = c['width'], c['frames']; s.crop = c.get('stage_crop', [0, 0]); sys.path.insert(0, str(s.dir))
     @property
     def versions(s): return sorted((p.stem[6:] for p in s.dir.glob('shots_*.py')), key=lambda v: (v != 'first', list(s.cfg.get('labels', {})).index(v) + 1 if v in s.cfg.get('labels', {}) else 0, v))
