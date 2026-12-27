@@ -3,6 +3,7 @@
 
   dance.py new NAME VIDEO [--start S] [--seconds S] [--crop X,Y,W,H]   cut the dancers out and draw up a first camera path
   dance.py build NAME [VERSION ...]                                    redraw after editing shots_VERSION.py, and refresh the pages
+  dance.py source NAME                                                 measure which video frame and part of it each stage frame shows (new does this too)
   dance.py room NAME                                                   camera never moves: check the cutouts against the empty room (after fill)
   dance.py bones NAME                                                  fill in bodies and legs the cutouts miss, from everybody's joints (after room)
   dance.py sharp NAME [VERSION ...]                                    cut everybody out again from the video itself, close up; with versions: only who those cameras miss
@@ -16,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from multiprocessing import get_context
 import numpy as np, cv2 as cv
 from project import DANCES, FPS, H, HERE, ROWS, Project
-import camera, draft, mattes, track
+import camera, draft, keyboard, mattes, path, source, track
 def run(*a, **k): return subprocess.run([str(x) for x in a], check=True, **k)
 def pool(P_, f, items, chunk=40):
     global P; P = P_; mattes.ready(P); return get_context('fork').Pool(8).imap(f, items, chunksize=chunk)
@@ -43,7 +44,7 @@ def new(a):
     run('ffmpeg', '-v', 'error', '-ss', a.start, '-i', a.video, '-map', '0:v:0', '-vf', f'fps={FPS},crop={w}:{h}:{x}:{y},scale={W}:{H}', '-frames:v', n, '-start_number', '0', '-q:v', '2', d / 'work/stage/%04d.jpg')
     n = len(list((d / 'work/stage').glob('*.jpg'))); (d / 'project.json').write_text(json.dumps({'title': a.name, 'width': W, 'frames': n, 'video_start': a.start, 'video_crop': [x, y, w, h], 'height_range': [120, 390], 'skin': True, 'fill_gaps': False}, indent=2) + '\n')
     (d / 'video').mkdir(); shutil.copy2(a.video, d / 'video')  # so everything about this dance is in one folder
-    P = Project(a.name); print(n, 'pictures; cutting the dancers out')
+    P = Project(a.name); source.measure(P); print(n, 'pictures; cutting the dancers out')
     tool = HERE / 'people'
     if not tool.exists(): run('swiftc', '-O', HERE / 'people.swift', '-o', tool)
     with ThreadPoolExecutor(4) as t: list(t.map(lambda k: run(tool, P.work / 'stage', k, 4), range(4)))
@@ -55,16 +56,6 @@ def new(a):
     M.flush(); [f.unlink() for f in (P.work / 'stage').glob('*.mask.png')]
     if lost: print('nobody found in', len(lost), 'pictures, first at', lost[0] / FPS, 's')
     sheet(P); draft.draft(P); video(P, 'footage.mp4', _raw, W, H, 'bgr24'); video(P, 'cutouts.mp4', _picture, W * 2, H * 2, 'gray'); sound(P, a.video); build(P, ['first'])
-def _frame(a):
-    i, x, top, width = a; k = width / 128
-    view = lambda m: cv.resize(cv.warpAffine(m, np.array([[k, 0, x - k * 64], [0, k, top]]), (128, ROWS * 4), flags=cv.INTER_LINEAR | cv.WARP_INVERSE_MAP), (32, ROWS), interpolation=cv.INTER_AREA)
-    m, sk = mattes.matte(P, i); body = view(m) > 107; inside = cv.erode(body.astype('uint8'), np.ones((3, 3), 'uint8'), borderType=cv.BORDER_CONSTANT, borderValue=0) > 0
-    _, l, st, _ = cv.connectedComponentsWithStats(((view(sk) > 91) & inside).astype('uint8'), connectivity=4); ok = st[:, 4] > 2; ok[0] = False  # no pinholes
-    out = (body & ~ok[l]).astype('uint8')
-    if P.cfg.get('shoes') == 'heels':
-        import heels; heels.draw(out, P.heels, lambda p: (int((p[0] - x) * 32 / width + 16), int((p[1] - top) * 32 / width)))
-        _, l, st, _ = cv.connectedComponentsWithStats(out, connectivity=8); out[(st[:, 4] < 4)[l]] = 0  # specks
-    return np.packbits(out, axis=-1, bitorder='little').tobytes()
 def panel(P, dance, tag):  # what the keyboard's own code shows for a dance.h
     with tempfile.TemporaryDirectory() as t:
         for f in ('panel.c', 'scene.c', 'kit.h'): shutil.copy(HERE / f, t)
@@ -72,17 +63,15 @@ def panel(P, dance, tag):  # what the keyboard's own code shows for a dance.h
         o = np.frombuffer(run(t + '/panel', P.N, 40, capture_output=True).stdout, '<u4').reshape(-1, 128)
     assert (o[P.N:] == o[P.N]).all(), 'moves while the keyboard is at rest'; o[:P.N].tofile(P.out / f'screen_{tag}.bin'); return o[:P.N]
 def build(P, versions):
+    S = source.Source(P.name); cams = {}
     for v in versions:
-        print('---', v); P.use(getattr(importlib.import_module('shots_' + v), 'MASKS', 'masks.cache')); camera.build(P, v); cam = json.loads((P.out / f'camera_{v}.json').read_text()); draft.report(P, v, cam)
-        raw = b''.join(pool(P, _frame, zip(range(P.N), cam['x'], cam['top'], cam['width']))); (P.out / f'frames_{v}.bin').write_bytes(raw)
-        rows = np.frombuffer(raw, '<u4').reshape(P.N, ROWS); vocab, idx, bases = [], [], []
-        for a in range(0, P.N, 940):  # a dictionary of rows per 940 frames, so an index fits 16 bits
-            u, i = np.unique(rows[a:a + 940], return_inverse=True); assert len(u) < 65536; bases.append(len(vocab)); vocab += u.tolist(); idx += i.ravel().tolist()
-        with (P.out / f'dance_{v}.h').open('w') as f:
-            print(f'// Made by tools/dance. One index per row, {FPS} frames per second.\n#define DANCE_FRAMES {P.N}', file=f)
-            for n, b, vals in (('base', 32, bases), ('pattern', 32, vocab), ('steps', 16, idx)): print(f'static const uint{b}_t dance_{n}[] = {{', *(','.join(map(hex, vals[j:j + 24])) + ',' for j in range(0, len(vals), 24)), '};', sep='\n', file=f)
-        o = panel(P, P.out / f'dance_{v}.h', v); assert ((o[:, :ROWS] & rows) == rows).all(), 'the screen does not show the frames'
-        print(f'space on the keyboard: {(len(vocab) * 4 + len(idx) * 2) / 1e6:.2f} MB; nearly blank frames:', np.flatnonzero(np.unpackbits(np.frombuffer(raw, 'uint8').reshape(P.N, -1)[:, 80:], axis=1).mean(axis=1) < .05).tolist())
+        print('---', v); P.use(keyboard.cutouts_for(v)); camera.build(P, v); cam = json.loads((P.out / f'camera_{v}.json').read_text()); path.save(S, P, v, cam); draft.report(P, v, cam); cams[v] = path.to_stage(S, path.load(P, v))
+    draw(P, cams)
+def draw(P, cams):
+    keyboard.draw(P, cams)
+    for v in cams:
+        o = panel(P, P.out / f'dance_{v}.h', v); rows = np.fromfile(P.out / f'frames_{v}.bin', '<u4').reshape(P.N, ROWS); assert ((o[:, :ROWS] & rows) == rows).all(), 'the screen does not show the frames'
+        print(v, 'nearly blank frames:', np.flatnonzero(np.unpackbits(rows[:, 20:].view('u1').reshape(P.N, -1), axis=1).mean(axis=1) < .05).tolist())
     pages(P)
 def sound(P, video=None):  # the music under both videos; the page starts with it off
     video = video or next(f for f in (P.dir / 'video').iterdir() if f.suffix.lower() in ('.mp4', '.mov', '.m4v', '.webm', '.mkv'))
@@ -103,6 +92,7 @@ def keep(a):
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = p.add_subparsers(dest='do', required=True)
     q = s.add_parser('new'); q.add_argument('name'); q.add_argument('video'); q.add_argument('--start', type=float, default=0); q.add_argument('--seconds', type=float); q.add_argument('--crop')
+    q = s.add_parser('source'); q.add_argument('name')
     q = s.add_parser('fill'); q.add_argument('name'); q.add_argument('--until', type=int, help='leave frames from here on alone')
     q = s.add_parser('sound'); q.add_argument('name'); q.add_argument('video', nargs='?')
     q = s.add_parser('room'); q.add_argument('name')
@@ -114,6 +104,7 @@ if __name__ == '__main__':
     if a.do == 'new': new(a)
     elif a.do == 'sound': P = Project(a.name); sound(P, a.video); pages(P)
     elif a.do == 'fill': P = Project(a.name); track.fill(P, a.until)
+    elif a.do == 'source': source.measure(Project(a.name), **json.loads((DANCES / a.name / 'project.json').read_text()).get('source', {}))
     elif a.do == 'room': import room; room.run(Project(a.name))
     elif a.do == 'bones': import bones; bones.run(Project(a.name))
     elif a.do == 'sharp': import sharp; P = Project(a.name); sharp.followed(P, a.versions) if a.versions else sharp.run(P)
