@@ -14,10 +14,11 @@ tools/dance); project.json's "screens" says which screen is which version. They'
 Mega screens (gold, in their own section; IDLE_MEGA in idle_screens.h) take most of the flash, so
 switching one on switches the others off.
 
-Screens that are off are left out of the firmware, so they take no space. Flash both halves
+Screens that are off are left out of the firmware, so they take no space. The page shows how full
+the keyboard would be with what's switched on, and won't build more than fits. Flash both halves
 with the same build. The server only listens on localhost.
 """
-import json, re, secrets, subprocess, sys, threading, webbrowser
+import json, re, secrets, subprocess, sys, tempfile, threading, webbrowser
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -29,6 +30,7 @@ ROTATION = KM / 'idle_rotation.h'
 PREVIEWS = KM / 'previews'
 DANCES = KM / 'dances'
 PORT = 8765
+SPACE = 2048 * 1024 - 8192                       # bytes for firmware: 2 MB, less the end, where the keyboard keeps its settings
 HEAVY = 600_000                                  # previews bigger than this (bytes) are cut to a 5 s clip in the grid
 TITLES = {'CHIIKAWA': 'Chiikawa', 'ECHO': 'Echo', 'TRAIN': 'Train sign', 'SYNTH': 'Synthwave', 'NEON': 'Neon sign',
           'RAIN': 'Katakana rain', 'HANKO': 'Hanko', 'REACTIVE': 'Typing-reactive', 'CASSETTE': 'Cassette',
@@ -82,12 +84,60 @@ def write_rotation(on, seq):
                         '_Static_assert(sizeof(idle_order) == IDLE_SCREENS, "idle_order must list every screen once");\n')
 
 
+# ---- how full the keyboard gets ----
+ELF = QMK / '.build/boardsource_unicorne_randolf.elf'
+OBJ = QMK / '.build/obj_boardsource_unicorne_randolf'
+size_lock, sizes = threading.Lock(), {}          # sizes: {(file, when it changed): bytes}
+
+
+def flash(f):
+    """Bytes of flash a compiled file takes."""
+    text, data = subprocess.run(['arm-none-eabi-size', str(f)], capture_output=True, text=True, check=True).stdout.splitlines()[1].split()[:2]
+    return int(text) + int(data)
+
+
+def compiled(src, tmp):
+    """Bytes of flash a source file takes, compiled the way the last build did it."""
+    out = Path(tmp) / 'size.o'
+    subprocess.run(['arm-none-eabi-gcc', '-c', f'@{OBJ / "cflags.txt"}', '-I', str(KM), str(src), '-o', str(out)], cwd=QMK, capture_output=True, check=True)
+    return flash(out)
+
+
+def used(on):
+    """Bytes the firmware would take with these screens on, or None if that can't be worked out (nothing built yet, or code that doesn't compile).
+    It's the last build without its screens, plus these ones compiled now."""
+    try:
+        with size_lock, tempfile.TemporaryDirectory() as tmp:
+            in_elf = subprocess.run(['arm-none-eabi-nm', str(ELF)], capture_output=True, text=True, check=True).stdout
+            own = dict(re.findall(r'SCREEN\((IDLE_\w+), idle_scene_(\w+)\)', (KM / 'idle_screens.c').read_text()))  # the ones with a file of their own
+            files = {f: KM / 'screens' / f'{f}.c' for f in own.values()}
+            files |= {m[1]: f for f in KM.glob('screens/*.c') if (m := re.search(r'^void idle_scene_(\w+)\(', f.read_text(), re.M))}
+            total = flash(ELF) - flash(OBJ / 'idle_screens.o') - sum(flash(OBJ / 'screens' / f'{files[f].stem}.o') for f in files if re.search(rf' idle_scene_{f}$', in_elf, re.M))
+            (Path(tmp) / 'idle_screens.c').write_text((KM / 'idle_screens.c').read_text())
+            (Path(tmp) / 'idle_rotation.h').write_text(re.sub(r'\[(IDLE_\w+)\] = \w+', lambda m: f'[{m[1]}] = {"true" if on.get(m[1]) else "false"}', ROTATION.read_text()))
+            total += compiled(Path(tmp) / 'idle_screens.c', tmp)
+            for f in (files[f] for n, f in own.items() if on.get(n)):
+                key = f, max(p.stat().st_mtime for p in [f, *KM.glob('*.h'), *(KM / 'screens').glob('*.h'), *(KM / 'screens' / f.stem).glob('*')])
+                if key not in sizes:
+                    sizes[key] = compiled(f, tmp)
+                total += sizes[key]
+            return total
+    except (OSError, subprocess.CalledProcessError, IndexError, ValueError, KeyError):
+        return None
+
+
+def too_big(n):
+    return f"This won't fit on the Unicorne: it needs {n / SPACE:.0%} of the space ({(n - SPACE) / 1000:,.0f} KB too much). Switch some screens off."
+
+
 def build(label):
     r = subprocess.run(['qmk', 'compile', '-kb', 'boardsource/unicorne', '-km', 'randolf'], cwd=QMK, capture_output=True, text=True)
     log = (r.stdout + r.stderr).splitlines()
     problems = [l for l in log if re.search(r'\b(error|warning)\b', l, re.I)]
     if r.returncode != 0:
         return {'ok': False, 'log': '\n'.join((problems or log)[-40:])}
+    if (n := flash(ELF)) > SPACE:  # the linker doesn't know about the settings at the end
+        return {'ok': False, 'log': too_big(n)}
     safe = re.sub(r'[^a-z0-9_]+', '_', label.lower()).strip('_') or datetime.now().strftime('screens_%Y%m%d_%H%M')
     out = QMK / f'boardsource_unicorne_randolf_added_{safe}.uf2'
     out.write_bytes((QMK / 'boardsource_unicorne_randolf.uf2').read_bytes())
@@ -244,6 +294,7 @@ input[type=text]{background:var(--panel);color:var(--fg);border:1px solid #33394
 button{background:var(--panel);color:var(--fg);border:1px solid #39404b;border-radius:7px;padding:7px 14px;font-weight:600;cursor:pointer}
 button.primary{background:var(--acc);color:#0b1220;border-color:var(--acc)}button:disabled{opacity:.5;cursor:wait}
 main{padding:22px}.cards{display:flex;flex-wrap:wrap;gap:20px}
+#full{display:inline-flex;align-items:center;gap:8px;color:var(--dim);font-size:13px;white-space:nowrap}#full[hidden]{display:none}#full .bar{width:90px;height:6px;border-radius:3px;background:#ffffff1c;overflow:hidden}#full i{display:block;height:100%;background:var(--on);transition:width .2s}#full.over{color:var(--off)}#full.over i{background:var(--off)}
 #mega{border:1px solid #6b5520;background:linear-gradient(#e9b94912,#e9b94905);border-radius:14px;padding:16px 18px 18px;margin:0 0 26px;width:fit-content;max-width:100%}
 h2{font-size:15px;margin:0}#mega h2{color:var(--gold)}.sub{color:var(--dim);font-size:13px;margin:2px 0 14px}
 .mega .pic{box-shadow:0 0 0 2px #8a6d28}.mega.on .pic{box-shadow:0 0 0 3px var(--gold),0 0 22px #e9b94955}.mega.on .sw{background:var(--gold)}#zoom.mega{border-color:var(--gold)}#zoom.mega #zc{border-color:#a9842f}
@@ -273,7 +324,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid #39404b;border-r
 #tx{position:absolute;top:8px;right:8px;padding:2px 9px;border:0;background:none;font-size:18px;line-height:1.3}
 .ok{color:var(--on)}.bad{color:var(--off)}
 </style>
-<header><h1>Right screen: idle screens</h1><span class="count" id="count"></span><span class="sp"></span>
+<header><h1>Right screen: idle screens</h1><span class="count" id="count"></span><span id="full" title="How much of the keyboard’s space the firmware would take with these screens on" hidden><span class="bar"><i id="fullb"></i></span><span id="fulln" role="status"></span></span><span class="sp"></span>
 <input type="text" id="label" placeholder="name for the .uf2 (optional)">
 <button id="shuf" title="Shuffle the play order">Shuffle order</button><button id="reset" title="Back to the original order">Reset order</button>
 <button id="prev">Refresh previews</button><button class="primary" id="build">Build firmware</button></header>
@@ -397,7 +448,17 @@ addEventListener('pagehide', stop); addEventListener('pageshow', e => { if (e.pe
 let SAVED = '';
 const picks = () => JSON.stringify(S.map(s => [s.name, s.on]));
 function keep() { sessionStorage.draft = JSON.stringify([SAVED, picks()]); }
-function count() { keep(); const n = S.filter(x => x.on).length; $('count').textContent = `${n} of ${S.length} in the rotation`; }
+function count() { keep(); const n = S.filter(x => x.on).length; $('count').textContent = `${n} of ${S.length} in the rotation`; weigh(); }
+let FULL = null, asked = 0; // how full the keyboard would be: {full: 0.7, why: ''}
+const ons = () => Object.fromEntries(S.map(s => [s.name, s.on]));
+async function weigh() {
+  const me = ++asked; FULL = null; await sleep(150); if (me !== asked) return; // still switching
+  let r = {}; try { r = await (await fetch('/size', {method: 'POST', body: JSON.stringify({on: ons()})})).json(); } catch (e) {}
+  if (me !== asked) return;
+  FULL = r; $('full').hidden = !r.full; if (!r.full) return;
+  const p = r.why ? Math.max(101, Math.round(r.full * 100)) : Math.min(100, Math.round(r.full * 100));
+  $('full').className = r.why ? 'over' : ''; $('fulln').textContent = `about ${p}% full`; $('fullb').style.width = Math.min(p, 100) + '%';
+}
 let tick = 0;
 function say(t, cls, stay) { // a toast: first line is the title; it goes away by itself unless it should stay
   const [title, ...rest] = t.split('\n'); clearTimeout(tick);
@@ -427,8 +488,9 @@ async function post(path, body) {
   finally { btns.forEach(b => b.disabled = false); }
 }
 $('build').onclick = async () => {
+  if (FULL?.why) return say('Too big to build\n' + FULL.why, 'bad', true);
   say('Building the firmware…\nAbout a minute. You can keep looking around.', '', true);
-  const r = await post('/build', {on: Object.fromEntries(S.map(s => [s.name, s.on])), order: S.map(s => s.name), label: $('label').value});
+  const r = await post('/build', {on: ons(), order: S.map(s => s.name), label: $('label').value});
   if (r.ok) { SAVED = picks(); keep(); }
   say(r.ok ? `Firmware built\n${r.uf2}\n\nFlash it to both halves (double-tap reset, drag onto the drive).\n\n${r.log}` : 'Build failed\n' + r.log, r.ok ? 'ok' : 'bad', true);
 };
@@ -540,8 +602,13 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(json.dumps({'ok': False, 'log': 'Keep at least one screen on.'}))
                 if sum(on.get(n, False) for n in megas()) > 1:
                     return self.send(json.dumps({'ok': False, 'log': 'Only one mega screen fits at a time. Switch the others off.'}))
+                if (n := used(on)) and n > SPACE:
+                    return self.send(json.dumps({'ok': False, 'log': too_big(n)}))
                 write_rotation(on, body.get('order') or order())
                 return self.send(json.dumps(build(body.get('label', ''))))
+            if self.path == '/size':
+                n = used(body.get('on', {}))
+                return self.send(json.dumps({'full': n and n / SPACE, 'why': too_big(n) if n and n > SPACE else ''}))
             if self.path == '/preview':  # just one
                 name = body.get('name')
                 if name not in dict(screens()):
