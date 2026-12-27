@@ -8,8 +8,8 @@ real code live, so you can type into it (tools/preview/live.c). Big files show a
 boardsource_unicorne_randolf_added_<name>.uf2 in the qmk_firmware folder, ready to flash.
 "Refresh previews" re-renders the GIFs after you change idle_screens.c (needs Pillow + cc).
 
-A dance screen's big preview links to its camera page and its versions (dances/<name>/out, made by
-tools/dance); project.json's "screens" says which screen is which version. They're served from here too.
+A dance made with fan-cam links to its camera page and its other cameras on the fan-cam site, which has
+to be running (./fan-cam site). fan-cam.json says which screen is which.
 
 Mega screens (gold, in their own section; IDLE_MEGA in idle_screens.h) take most of the flash, so
 switching one on switches the others off.
@@ -22,13 +22,12 @@ import json, re, secrets, subprocess, sys, tempfile, threading, webbrowser
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote
 
 KM = Path(__file__).resolve().parents[1]        # keymap folder
 QMK = KM.parents[4]                              # qmk_firmware (keymaps/unicorne/boardsource/keyboards/..)
 ROTATION = KM / 'idle_rotation.h'
 PREVIEWS = KM / 'previews'
-DANCES = KM / 'dances'
+SITE = 'http://localhost:8770'                   # fan-cam's own site
 PORT = 8765
 SPACE = 2048 * 1024 - 8192                       # bytes for firmware: 2 MB, less the end, where the keyboard keeps its settings
 HEAVY = 600_000                                  # previews bigger than this (bytes) are cut to a 5 s clip in the grid
@@ -43,8 +42,8 @@ TITLES = {'CHIIKAWA': 'Chiikawa', 'ECHO': 'Echo', 'TRAIN': 'Train sign', 'SYNTH'
           'SHOOTER': 'Space shooter', 'SKYSCRAPER': 'Skyscraper', 'SHISHI': 'Shishi-odoshi', 'CANDLE': 'Candle', 'CAT': 'Sleepy cat',
           'ECG': 'Heart monitor', 'BOUNCE': 'Bouncing name tag', 'RAMEN': 'Ramen', 'BOOT': 'Computer start-up', 'ANTFARM': 'Ant farm',
           'KNITTING': 'Knitting', 'AQUARIUM': 'Aquarium', 'PENDULUM': 'Pendulum wave', 'WANNABE': 'WANNABE · original',
-          'BALANCED': 'WANNABE · balanced', 'LIKETHAT': 'How You Like That', 'DDD': 'DDD',
-          'LOVEOPTIONS': 'Love Options', 'ABRACADABRA': 'Abracadabra'}
+          'BALANCED': 'WANNABE · Even screen time', 'LIKETHAT': 'How You Like That · Even screen time', 'DDD': 'DDD · Even screen time',
+          'LOVEOPTIONS': 'Love Options · Even screen time', 'ABRACADABRA': 'Abracadabra · Lead in each shot'}
 busy = threading.Lock()
 busy_one = threading.Lock()                      # single previews don't wait for a build or a full refresh
 
@@ -258,12 +257,10 @@ def live_stop(sid):
 
 
 def dances():
-    """{screen: its dance's folder and which camera version it is (None: made some other way)}"""
-    out = {}
-    for f in DANCES.glob('*/project.json'):
-        if (f.parent / 'out/camera.html').exists():
-            out |= {k: {'name': f.parent.name, 'version': v} for k, v in json.loads(f.read_text()).get('screens', {}).items()}
-    return out
+    """{screen: its page on the fan-cam site}, for the screens made with fan-cam (fan-cam.json)"""
+    f = KM / 'fan-cam.json'
+    made = {k: v.split('/', 1) for k, v in json.loads(f.read_text()).items()} if f.exists() else {}
+    return {k: {'url': f'{SITE}/outputs/{name}/', 'version': v} for k, (name, v) in made.items()}
 
 
 def preview_info(fn):
@@ -417,9 +414,9 @@ function zoom(s) {
   Z = s; $('zt').textContent = s.title; $('zd').textContent = s.desc; $('znote').textContent = ''; $('ztype').hidden = $('zrest').hidden = true;
   $('zdance').hidden = !s.dance;
   if (s.dance) {
-    const at = '/dance/' + encodeURIComponent(s.dance.name) + '/', v = s.dance.version;
-    $('zdance').innerHTML = (v ? `<a href="${at}camera.html?video#${encodeURIComponent(v)}">See how the camera follows the original video</a>` : '') +
-      `<a href="${at}compare.html#${s.name}">Compare the versions next to the original video</a>` + (v ? '' : '<div class="lab">There’s no camera path for this one: it wasn’t made with the dance tool.</div>');
+    const {url, version} = s.dance;
+    $('zdance').innerHTML = `<a href="${url}camera.html?video#${encodeURIComponent(version)}">See how the camera follows the original video</a>` +
+      `<a href="${url}compare.html#${encodeURIComponent(version)}">Compare the cameras next to the original video</a><div class="lab">These open on the fan-cam site, if it’s running.</div>`;
   }
   history.replaceState(0, '', '#' + s.name); // so Back, and the pages' own way back, open it again
   zswitch(); setAuto(0); $('zoom').showModal(); $('zc').focus(); start(s);
@@ -531,40 +528,7 @@ class Handler(BaseHTTPRequestHandler):
             if f.parent == PREVIEWS.resolve() and f.is_file() and f.suffix == '.gif':
                 keep = 'max-age=86400' if '?v=' in self.path else 'no-store'  # v changes when the preview does
                 return self.send(short(f) if path.startswith('/short/') else f.read_bytes(), 'image/gif', cache=keep)
-        if path.startswith('/dance/'):
-            return self.dance(path)
         self.send('{"error": "not found"}', code=404)
-
-    def dance(self, path):  # /dance/<name>/<file>: what tools/dance made, videos in pieces so the page can jump around in them
-        kinds = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mp4': 'video/mp4'}
-        f = (DANCES / '/out/'.join(unquote(path[7:]).split('/', 1))).resolve()
-        if f.parent.name != 'out' or f.parents[2] != DANCES.resolve() or f.suffix not in kinds or not f.is_file():
-            return self.send('{"error": "not found"}', code=404)
-        size = f.stat().st_size
-        m = re.fullmatch(r'bytes=(\d*)-(\d*)', self.headers.get('Range') or '')
-        a, b = 0, size - 1
-        if m and m[1]:
-            a, b = int(m[1]), min(int(m[2] or b), b)
-        elif m and m[2]:
-            a = max(0, size - int(m[2]))
-        if a > b:
-            self.send_response(416)
-            self.send_header('Content-Range', f'bytes */{size}')
-            self.send_header('Content-Length', '0')
-            return self.end_headers()
-        self.send_response(206 if m else 200)
-        self.send_header('Content-Type', kinds[f.suffix])
-        self.send_header('Cache-Control', 'no-cache')
-        self.send_header('Accept-Ranges', 'bytes')
-        if m:
-            self.send_header('Content-Range', f'bytes {a}-{b}/{size}')
-        self.send_header('Content-Length', str(b - a + 1))
-        self.end_headers()
-        with f.open('rb') as h:
-            h.seek(a)
-            while a <= b and (part := h.read(min(1 << 18, b - a + 1))):
-                self.wfile.write(part)
-                a += len(part)
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')

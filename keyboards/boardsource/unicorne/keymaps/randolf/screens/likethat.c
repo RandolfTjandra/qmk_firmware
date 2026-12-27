@@ -1,4 +1,4 @@
-// BLACKPINK, How You Like That. Made with tools/dance (dances/how-you-like-that, version balanced).
+// How You Like That. Made with fan-cam (how-you-like-that/balanced/32_128).
 #include "kit.h"
 #include "likethat/scene.c"
 

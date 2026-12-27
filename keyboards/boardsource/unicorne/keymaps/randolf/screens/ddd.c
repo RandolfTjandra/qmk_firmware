@@ -1,4 +1,4 @@
-// EXID, DDD. Made with tools/dance (dances/ddd, version balanced).
+// DDD. Made with fan-cam (ddd/balanced/32_128).
 #include "kit.h"
 #include "ddd/scene.c"
 

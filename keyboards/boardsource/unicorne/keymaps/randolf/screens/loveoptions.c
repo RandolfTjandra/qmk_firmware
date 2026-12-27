@@ -1,4 +1,4 @@
-// BESTie, Love Options. Made with tools/dance (dances/love-options, version balanced).
+// Love Options. Made with fan-cam (love-options/balanced/32_128).
 #include "kit.h"
 #include "loveoptions/scene.c"
 

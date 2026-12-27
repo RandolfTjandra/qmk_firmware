@@ -163,7 +163,7 @@ then. Typing **ran** swaps it to the **ID card** (`randolf_idcard.h`, QR to GitH
 | 47 | Heart monitor | | 53 | Aquarium |
 | 48 | Bouncing name tag | | 54 | Pendulum wave |
 | | | | 55 | WANNABE · original (mega) |
-| | | | 56 | WANNABE · balanced (mega) |
+| | | | 56 | WANNABE (mega) |
 | | | | 57 | How You Like That (mega) |
 | | | | 58 | DDD (mega) |
 | | | | 59 | Love Options (mega) |
@@ -171,13 +171,9 @@ then. Typing **ran** swaps it to the **ID card** (`randolf_idcard.h`, QR to GitH
 
 Screen 55 plays the full dance at 20 fps. A single portrait view pans between dancers and pulls back during crossings. It runs 188 seconds. The [local player](mockups/new_screens/dancer11/player.html) includes chapter jumps.
 
-Screen 56 is the same dance with another camera: it follows whoever dances the most, with quick pans (`dances/wannabe`, made with `tools/dance`).
+Screens 56 to 60 are made from dance videos with fan-cam, a separate project: it cuts out the dancers, moves a camera between them and exports the result here (`fan-cam.json` says what each one is). Each dance has one camera at a time; exporting another replaces it. In Abracadabra the screen cuts where the video does.
 
-Screen 57 is How You Like That, made the same way (`dances/how-you-like-that`); the backup dancers are painted out.
-
-Screens 58 and 59 are DDD and Love Options, made the same way (`dances/ddd`, `dances/love-options`). Screen 60 is Abracadabra (`dances/abracadabra`), from a video cut together from many shots, so the screen cuts where the video does.
-
-In the picker, a dance's big preview links to its camera page and to its versions side by side, both with the original video.
+In the picker, the big preview of these screens links to their pages on the fan-cam site.
 
 **In time with the song:** when a dance's song plays in Apple Music, the right screen switches to the dance and follows the music, also after pausing or jumping around in the song, and keeps going when nobody is typing. When the music stops, the usual screen comes back; typing "kai" leaves the dance until the song next starts. It needs that song's dance in the build (either WANNABE screen will do for WANNABE) and [qmk-now-playing](https://github.com/RandolfTjandra/qmk-now-playing) running. Songs and their start offsets are in `song_dance.h`. If it looks early or late to you, `qmk-now-playing nudge 100` moves the dance 100 ms earlier (negative = later) without reflashing. Check: `python3 tools/preview/dance_sync.py`.
 

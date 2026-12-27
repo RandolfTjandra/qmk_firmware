@@ -1,4 +1,4 @@
-// WANNABE with the balanced camera, made with tools/dance (dances/wannabe, version balanced).
+// WANNABE. Made with fan-cam (wannabe/balanced/32_128).
 #include "kit.h"
 #include "balanced/scene.c"
 

@@ -1,4 +1,4 @@
-// Brown Eyed Girls, Abracadabra. Made with tools/dance (dances/abracadabra, version balanced).
+// Abracadabra. Made with fan-cam (abracadabra/balanced/32_128).
 #include "kit.h"
 #include "abracadabra/scene.c"
 
