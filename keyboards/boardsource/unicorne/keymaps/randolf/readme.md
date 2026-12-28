@@ -174,6 +174,8 @@ In the picker, the big preview of these screens links to their pages on the fan-
 
 **In time with the song:** when a dance's song plays in Apple Music, the right screen switches to the dance and follows the music, also after pausing or jumping around in the song, and keeps going when nobody is typing. When the music stops, the usual screen comes back; typing "kai" leaves the dance until the song next starts. It needs that song's dance in the build and [qmk-now-playing](https://github.com/RandolfTjandra/qmk-now-playing) running. Songs and their start offsets are in `song_dance.h`. If it looks early or late to you, `qmk-now-playing nudge 100` moves the dance 100 ms earlier (negative = later) without reflashing. Check: `python3 tools/preview/dance_sync.py`.
 
+**Both screens at once:** a dance can have a side for each half (`screens/<name>/left` and `right`). Two sides don't fit in one half's memory, so Build in the picker then makes two files, `..._L.uf2` and `..._R.uf2`; flash each half with its own and keep the USB cable in the left half. While the song plays the dance takes over the left screen too (no layer, WPM or title). Pausing freezes both screens on the same frame; after 25 s (`NP_HOLD_MS`) the usual screens come back. Without music only the right screen shows it, when its turn comes up. With any other dance it's one file for both halves again. By hand: `qmk compile ... -e DANCE_SIDE=LEFT` and `RIGHT`.
+
 **Playing to the end:** once a dance is going it plays to its last frame, even if you stop typing. Then it stops there and the screen can switch off, or it starts again if you're typing. If its turn comes up while you're away, it waits for your next key.
 
 **Mega screens** (`IDLE_MEGA` in `idle_screens.h`) take about 1.4 MB each of the 2 MB a build may use, so only one can be on. The picker shows them in a gold section and switches the others off when you pick one; the build stops if two are on.
@@ -225,7 +227,7 @@ every new screen is integer-only: positions in 1/16 px (Q4), angles 1024 per tur
   (`idle_screen_on`: `true`/`false` per screen; `idle_order`: the play order, every screen
   listed once, checked by a `_Static_assert`). After boot the keyboard starts on the first
   screen in `idle_order` that's on. Screens that are off are left out of the firmware (`SCREEN()` in
-  `idle_screens.c`), so they take no space; flash both halves with the same build. Easiest way to change it is the
+  `idle_screens.c`), so they take no space; flash both halves with the same build (or each with its own, for a dance on both screens). Easiest way to change it is the
   screen picker below.
 - **ID card:** only when you type the word **ran** (a whole word, so "range" doesn't
   count; the left half counts them and sends the count with the screen number). It goes

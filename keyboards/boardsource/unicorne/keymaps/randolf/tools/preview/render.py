@@ -34,9 +34,15 @@ def screens():
     return re.findall(r'^\s+(IDLE_[A-Z]+),\s*//\s*(.*)$', (KM / 'idle_screens.h').read_text(), re.M)
 
 
-def build_harness():
+def two_sided(name):
+    """A dance for both screens: screens/<name>/left and right."""
+    m = re.search(rf'SCREEN\({name}, idle_scene_(\w+)\)', (KM / 'idle_screens.c').read_text())
+    return bool(m) and all((KM / 'screens' / m[1] / s / 'scene.c').exists() for s in ('left', 'right'))
+
+
+def build_harness(out, *flags):
     OUT.mkdir(exist_ok=True)
-    subprocess.run(['cc', '-std=c11', '-O2', '-w', '-DIDLE_ALL_SCREENS', '-I', str(KM), str(KM / 'tools/preview/harness.c'), str(KM / 'idle_screens.c'), *map(str, sorted(KM.glob('screens/*.c'))), '-o', str(BIN)], check=True)
+    subprocess.run(['cc', '-std=c11', '-O2', '-w', '-DIDLE_ALL_SCREENS', *flags, '-I', str(KM), str(KM / 'tools/preview/harness.c'), str(KM / 'idle_screens.c'), *map(str, sorted(KM.glob('screens/*.c'))), '-o', str(out)], check=True)
 
 
 def to_image(buf):  # right screen: upright (row r, col c) = panel (x = r, y = 31 - c)
@@ -54,8 +60,19 @@ def to_image(buf):  # right screen: upright (row r, col c) = panel (x = r, y = 3
 
 def render(index, name):
     ms, stop = RUNS.get(name, (12000, 12000))
-    raw = subprocess.run([str(BIN), str(index), str(ms), str(stop)], capture_output=True, check=True).stdout
-    frames = [to_image(raw[k:k + 512]) for k in range(0, len(raw), 512)]
+    def frames_of(b):
+        raw = subprocess.run([str(b), str(index), str(ms), str(stop)], capture_output=True, check=True).stdout
+        return [to_image(raw[k:k + 512]) for k in range(0, len(raw), 512)]
+    frames = frames_of(BIN)
+    if two_sided(name):  # both screens, with a gap
+        left = Path(f'{BIN}_left')
+        build_harness(left, '-DDANCE_SIDE_LEFT')
+        pairs = zip(frames_of(left), frames)
+        frames = []
+        for a, b in pairs:
+            im = Image.new('RGB', (a.width * 2 + 8 * S, a.height), (13, 15, 18))
+            im.paste(a, (0, 0)), im.paste(b, (a.width + 8 * S, 0))
+            frames.append(im)
     fn = f'{index:02d}_{name[5:].lower()}.gif'
     frames[0].save(OUT / fn, save_all=True, append_images=frames[1:], duration=50, loop=0)
     return fn
@@ -73,7 +90,7 @@ def save_index(name, fn):  # after every screen, so each preview shows up as soo
 def main(only=None):
     global BIN
     if only: BIN = OUT / '.harness_one'  # its own copy, so one preview can be drawn while all of them are being redrawn
-    build_harness()
+    build_harness(BIN)
     for i, (name, _) in enumerate(screens()):
         if only and name not in only:
             continue

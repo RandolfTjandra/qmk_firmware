@@ -49,8 +49,36 @@ static const char *const layer_imgs[] = {layer0_img, layer1_img, layer2_img, lay
 #    define WPM_GRAPH_HIDE_MS 30000 // the graph disappears after this long without typing (its baseline and guide don't move, so they'd burn in)
 #endif
 
+#ifndef SWAP_TRANSITION_MS
+#    define SWAP_TRANSITION_MS 700
+#endif
+
 #ifndef LAYER_GLITCH_MS
 #    define LAYER_GLITCH_MS 150 // glitch burst length when the layer changes
+#endif
+
+#ifdef DANCE_SIDE_LEFT
+// This half's side of a dance that's on both screens, instead of everything else while its song plays. False if there's none.
+static uint8_t dance_now(uint32_t now, int32_t *ms);
+static bool    dance_held;
+static bool    left_dance(uint8_t *src, uint32_t now) {
+    static uint8_t  frame[GLITCH_BUF_SIZE];
+    static uint32_t start = 0;
+    static bool     on    = false;
+    int32_t         ms;
+    uint8_t         screen = dance_now(now, &ms);
+    if (screen == IDLE_SCREENS) return on = false;
+    if (!on) on = true, start = now;
+    idle_in_t in = {.t = now - start, .now = now, .song = true, .song_ms = ms};
+    idle_render(screen, &in, frame);
+    for (int i = 0; i < GLITCH_BUF_SIZE; i++) { // this screen is mounted the other way round
+        uint8_t b = frame[GLITCH_BUF_SIZE - 1 - i];
+        b      = (uint8_t)(b >> 4 | b << 4);
+        b      = (uint8_t)((b & 0xCC) >> 2 | (b & 0x33) << 2);
+        src[i] = (uint8_t)((b & 0xAA) >> 1 | (b & 0x55) << 1);
+    }
+    return true;
+}
 #endif
 
 static void render_master(void) {
@@ -70,7 +98,14 @@ static void render_master(void) {
 
     // Now playing (now_playing.c) takes the WPM graph's place while music plays, and sweeps
     // a new track's title over the whole screen first.
-    uint8_t np = np_draw(src, now, last_input_activity_elapsed() >= GLITCH_IDLE_MS);
+    bool dance = false;
+#ifdef DANCE_SIDE_LEFT
+    static bool    was_dance = false;
+    static uint8_t last[GLITCH_BUF_SIZE]; // the frame before, and a copy that stays while it dissolves
+    static uint8_t snap[GLITCH_BUF_SIZE];
+    dance = left_dance(src, now);
+#endif
+    uint8_t np = dance ? NP_DRAWING_CARD : np_draw(src, now, last_input_activity_elapsed() >= GLITCH_IDLE_MS); // (a dance has the whole screen, like the title's sweep)
     if (np == NP_OFF && last_input_activity_elapsed() < WPM_GRAPH_HIDE_MS) wpm_graph_draw(src); // back with your next key
 
     if (np != NP_DRAWING_CARD) {
@@ -90,9 +125,17 @@ static void render_master(void) {
         return;
     }
 
+#ifdef DANCE_SIDE_LEFT
+    if (dance != was_dance) {
+        was_dance = dance;
+        memcpy(snap, last, sizeof(snap));
+        glitch_transition(now, SWAP_TRANSITION_MS, snap);
+    }
+    memcpy(last, src, sizeof(last));
+#endif
     if (layer != last_layer) {
         last_layer = layer;
-        glitch_burst(now, LAYER_GLITCH_MS);
+        if (!dance) glitch_burst(now, LAYER_GLITCH_MS);
     }
     // Each half runs its own copy of the glitch engine; here it only fires on layer changes.
     glitch_render(out, src, now, false);
@@ -106,9 +149,6 @@ static void render_master(void) {
 
 #ifndef SWAP_ALT_MS
 #    define SWAP_ALT_MS 8000, 15000 // time on the ID card before it goes back by itself (min, max)
-#endif
-#ifndef SWAP_TRANSITION_MS
-#    define SWAP_TRANSITION_MS 700
 #endif
 #ifndef IDLE_SCREEN_MS
 #    define IDLE_SCREEN_MS (30UL * 60 * 1000) // next idle screen every half hour of uptime
@@ -126,6 +166,7 @@ static uint8_t idle_pos = 0; // where we are in idle_order
 
 // ---- a dance in time with its song (song_dance.h): takes over the right screen while the song plays ----
 static bool dance_skipped = false; // "kai" was typed during the dance: leave it until the song is next started
+static bool dance_held    = false; // the music is paused and the dance stands still (only when it's on both screens)
 
 static uint8_t dance_screen(const song_dance_t *d) { // the song's screen that's built in
     for (int i = 0; i < 2; i++)
@@ -137,7 +178,16 @@ static uint8_t dance_screen(const song_dance_t *d) { // the song's screen that's
 static uint8_t dance_now(uint32_t now, int32_t *ms) {
     static uint32_t last_id = 0, last_ms = 0;
     uint32_t        id, song_ms;
+    dance_held = false;
     if (!np_song(now, &id, &song_ms)) {
+#ifdef DANCE_SIDE_LEFT
+        const song_dance_t *was = last_id && !dance_skipped && np_held(now, &id, &song_ms) ? song_dance_find(id) : 0;
+        if (was) {
+            *ms        = (int32_t)song_ms - was->first_ms;
+            dance_held = true;
+            return dance_screen(was);
+        }
+#endif
         last_id = 0, dance_skipped = false;
         return IDLE_SCREENS;
     }
@@ -225,8 +275,10 @@ static uint8_t key_rx[32];                   // right half: key positions receiv
 static volatile uint8_t key_rx_n = 0;
 static volatile bool     dance_on   = false; // right half: the dance is following the music
 static volatile uint32_t dance_zero = 0;     // when the dance was at its first frame, on this half's clock
+static volatile bool     dance_still = false; // right half: the music is paused...
+static volatile int32_t  dance_at    = 0;     // ...this far into the dance
 
-// What the left half sends: the screen, the "ran" count, whether a dance is on, how far in it is (ms, 4 bytes), and the keys.
+// What the left half sends: the screen, the "ran" count, whether a dance is on (2 = paused), how far in it is (ms, 4 bytes), and the keys.
 enum { MSG_SCREEN, MSG_TAPS, MSG_DANCE, MSG_MS, MSG_NKEYS = MSG_MS + 4, MSG_KEYS };
 _Static_assert(MSG_KEYS + sizeof(key_q) <= RPC_M2S_BUFFER_SIZE, "the message to the right half is too long");
 
@@ -237,11 +289,13 @@ static void idle_screen_rpc(uint8_t in_len, const void *in, uint8_t out_len, voi
     if (msg[MSG_DANCE]) {
         uint32_t ms;
         memcpy(&ms, msg + MSG_MS, 4);
+        dance_at = (int32_t)ms;
         uint32_t zero = timer_read32() - ms;
         int32_t  off  = (int32_t)(zero - dance_zero);
         if (!dance_on || off > 10 || off < -10) dance_zero = zero; // (a few ms of travel time isn't worth a twitch)
     }
     dance_on    = msg[MSG_DANCE];
+    dance_still = msg[MSG_DANCE] == 2;
     idle_screen = msg[MSG_SCREEN] % IDLE_SCREENS;
     card_req    = msg[MSG_TAPS];
     for (uint8_t i = 0; i < msg[MSG_NKEYS] && MSG_KEYS + i < in_len; i++)
@@ -261,10 +315,10 @@ void housekeeping_task_user(void) {
     static uint32_t last_sync = 0;
     static uint8_t  synced = 0xFF, synced_taps = 0;
     if (timer_elapsed32(idle_screen_since) >= IDLE_SCREEN_MS) next_idle_screen();
-    static bool synced_dance = false;
+    static uint8_t synced_dance = 0;
     int32_t     ms    = 0;
     uint8_t     on    = dance_now(timer_read32(), &ms);
-    bool        dance = on != IDLE_SCREENS;
+    uint8_t     dance = on == IDLE_SCREENS ? 0 : dance_held ? 2 : 1;
     uint8_t     show  = dance ? on : idle_screen;
     // send when something changes, and every few seconds anyway (in case the right half restarted, and to keep a dance in time)
     if (show != synced || dance != synced_dance || card_taps != synced_taps || key_qn || timer_elapsed32(last_sync) > (dance ? 500 : 3000)) {
@@ -301,7 +355,7 @@ static void render_secondary(void) {
     bool      dance = dance_on; // music playing: keep dancing even if nobody's typing, and stay awake for it
                                 // (without music, a dance that has started still plays to its end: idle_playing)
     idle_in_t in = {.t = now - screen_start, .idle = idle, .wpm = get_current_wpm(), .key = key, .rest = idle >= GLITCH_IDLE_MS && !dance && !idle_playing, .now = now, .nkeys = nkeys, .keys = keys,
-                    .song = dance, .song_ms = (int32_t)(now - dance_zero)};
+                    .song = dance, .song_ms = dance_still ? dance_at : (int32_t)(now - dance_zero)};
     last_key       = last_input_activity_time();
     idle_render(shown_screen, &in, frame);
 
@@ -357,7 +411,7 @@ static void render_secondary(void) {
         }
     }
     const uint8_t *src = on_card ? RIGHT_ALT : frame;
-    glitch_render(buf, src, now, active);
+    glitch_render(buf, src, now, active && !(dance && dance_still)); // paused: stand still
     if (!glitch_active()) memcpy(buf, src, GLITCH_BUF_SIZE); // animated screens change every frame
     oled_write_raw((const char *)buf, GLITCH_BUF_SIZE);     // only changed bytes get sent to the screen
 }

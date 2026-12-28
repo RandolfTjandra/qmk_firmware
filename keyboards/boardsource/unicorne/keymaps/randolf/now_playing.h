@@ -26,6 +26,7 @@
 
 #define NP_PROTOCOL 2
 #define NP_TIMEOUT_MS 10000
+#define NP_HOLD_MS 25000 // less than OLED_TIMEOUT, so the usual screens are back before a still picture switches them off
 #define NP_MAX_BYTES 3072 // per strip: 1024 columns at up to 24 px tall
 #define NP_CARD_PX_PER_S 40
 #define NP_TICKER_PX_PER_S 20
@@ -46,6 +47,9 @@ uint8_t np_draw(uint8_t *buf, uint32_t now, bool idle);
 
 // The song that's playing and how far into it we are, if the helper has said so.
 bool np_song(uint32_t now, uint32_t *id, uint32_t *ms);
+
+// The song that was playing when the music paused, and where it stopped, for NP_HOLD_MS after that.
+bool np_held(uint32_t now, uint32_t *id, uint32_t *ms);
 
 // Play the current track's sweep again from the start (double-tap EX). Does nothing if no
 // track is showing.
