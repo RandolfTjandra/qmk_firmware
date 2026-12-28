@@ -17,6 +17,9 @@ switching one on switches the others off.
 A dance for both screens (it has screens/<name>/left and right) is too big for one half twice over, so Build then
 makes two files, ..._L.uf2 and ..._R.uf2, one for each half. With anything else it's one file for both.
 
+The keyboards are at the top of the page (BOARDS). They share these screens, but each has its own switches and play order
+(its own idle_rotation.h) and its own firmware, and can have screens only it can show (own_screens).
+
 Screens that are off are left out of the firmware, so they take no space. The page shows how full
 the keyboard would be with what's switched on, and won't build more than fits. The server only listens on localhost.
 """
@@ -24,16 +27,17 @@ import json, re, secrets, subprocess, sys, tempfile, threading, webbrowser
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs
 
 KM = Path(__file__).resolve().parents[1]        # keymap folder
 QMK = KM.parents[4]                              # qmk_firmware (keymaps/unicorne/boardsource/keyboards/..)
-ROTATION = KM / 'idle_rotation.h'
 PREVIEWS = KM / 'previews'
 SITE = 'http://localhost:8770'                   # fan-cam's own site
 PORT = 8765
+CHOC = KM.parents[3] / 'keebart/corne_choc_pro/keymaps' / KM.name
 SPACE = 2048 * 1024 - 8192                       # bytes for firmware: 2 MB, less the end, where the keyboard keeps its settings
 HEAVY = 600_000                                  # previews bigger than this (bytes) are cut to a 5 s clip in the grid
-TITLES = {'CHIIKAWA': 'Chiikawa', 'ECHO': 'Echo', 'TRAIN': 'Train sign', 'SYNTH': 'Synthwave', 'NEON': 'Neon sign',
+TITLES = {'HORIZON': 'Keebart Horizon', 'FAMYLIAR': 'Famyliar', 'KEEBART': 'Keebart status', 'CHIIKAWA': 'Chiikawa', 'ECHO': 'Echo', 'TRAIN': 'Train sign', 'SYNTH': 'Synthwave', 'NEON': 'Neon sign',
           'RAIN': 'Katakana rain', 'HANKO': 'Hanko', 'REACTIVE': 'Typing-reactive', 'CASSETTE': 'Cassette',
           'DAY': "Chiikawa's day", 'SAKURA': 'Sakura fall', 'LAVA': 'Lava lamp', 'SCOPE': 'Oscilloscope',
           'PACHINKO': 'Pachinko', 'WANTED': 'Six stars', 'MISSION': 'Mission passed', 'DRIVE': 'Sunset drive', 'SKYLINE': 'Neon skyline',
@@ -50,9 +54,35 @@ busy = threading.Lock()
 busy_one = threading.Lock()                      # single previews don't wait for a build or a full refresh
 
 
-def screens():
-    """[(enum name, description)] in order, from idle_screens.h."""
-    return re.findall(r'^\s+(IDLE_[A-Z]+),\s*//\s*(.*)$', (KM / 'idle_screens.h').read_text(), re.M)
+class Board:
+    """A keyboard. Its folder has its idle_rotation.h; one with `own` screens has a choc_screens.h too."""
+    def __init__(self, label, kb, folder, wide, flash_how):
+        self.label, self.kb, self.folder, self.wide, self.flash_how = label, kb, folder, wide, flash_how
+        self.rotation = folder / 'idle_rotation.h'
+        self.name = f'{kb.replace("/", "_")}_{folder.name}'  # what qmk calls its files
+        self.elf, self.obj = QMK / f'.build/{self.name}.elf', QMK / f'.build/obj_{self.name}'
+
+
+BOARDS = {'unicorne': Board('Unicorne', 'boardsource/unicorne', KM, 32, 'double-tap reset, drag onto the drive')}
+if CHOC.is_dir():
+    BOARDS['choc'] = Board('Corne Choc Pro', 'keebart/corne_choc_pro/standard', CHOC, 64,
+                           'through the holes underneath, hold BOOT, tap RESET, let go of BOOT, then drag it onto the drive')
+
+
+def screens(b=None):
+    """[(enum name, description)] in order, from idle_screens.h; with a board, the ones only it has come after them."""
+    all_ = re.findall(r'^\s+(IDLE_[A-Z]+),\s*//\s*(.*)$', (KM / 'idle_screens.h').read_text(), re.M)
+    return all_ + own_screens() if b and b.wide > 32 else all_
+
+
+def own_screens():
+    f = CHOC / 'choc_screens.h'
+    return re.findall(r'^\s+(IDLE_[A-Z]+)(?: = IDLE_SCREENS)?,\s*//\s*(.*)$', f.read_text(), re.M) if f.exists() else []
+
+
+def every():
+    """All there are, on any keyboard, numbered as in the live preview."""
+    return screens() + own_screens()
 
 
 def megas():
@@ -77,35 +107,33 @@ def sides(on):
     return ['LEFT', 'RIGHT'] if any(v and two_sided(n) for n, v in on.items()) else [None]
 
 
-def rotation():
-    return {k: v == 'true' for k, v in re.findall(r'\[(IDLE_\w+)\]\s*=\s*(true|false)', ROTATION.read_text())}
+def rotation(b):
+    return {k: v == 'true' for k, v in re.findall(r'\[(IDLE_\w+)\]\s*=\s*(true|false)', b.rotation.read_text())}
 
 
-def order():
+def order(b):
     """Play order (enum names) from idle_order; any screen missing from it goes on the end."""
-    m = re.search(r'idle_order\[\]\s*=\s*\{([^}]*)\}', ROTATION.read_text())
-    names = [n for n, _ in screens()]
+    m = re.search(r'idle_order\[\]\s*=\s*\{([^}]*)\}', b.rotation.read_text())
+    names = [n for n, _ in screens(b)]
     got = [n for n in re.findall(r'IDLE_\w+', m.group(1)) if n in names] if m else []
     return list(dict.fromkeys(got + names))
 
 
-def write_rotation(on, seq):
-    names = [n for n, _ in screens()]
+def rotation_text(b, on, seq):
+    names = [n for n, _ in screens(b)]
     big = megas()
     seq = list(dict.fromkeys([n for n in seq if n in names] + names))  # every screen exactly once
-    head = ROTATION.read_text().split('static const bool')[0]
+    count = 'IDLE_COUNT' if b.wide > 32 else 'IDLE_SCREENS'
+    head = b.rotation.read_text().split('static const bool')[0]
     rows = ''.join(f'    [{name}] = {"true" if on.get(name, name not in big) else "false"},\n' for name in names)
-    ROTATION.write_text(head + 'static const bool idle_screen_on[IDLE_SCREENS] = {\n' + rows + '};\n\n'
+    return (head + f'static const bool idle_screen_on[{count}] = {{\n' + rows + '};\n\n'
                         "// Play order; after boot the keyboard starts on the first one that's switched on.\n"
                         'static const uint8_t idle_order[] = {\n' + ''.join(f'    {n},\n' for n in seq) + '};\n'
-                        '_Static_assert(sizeof(idle_order) == IDLE_SCREENS, "idle_order must list every screen once");\n')
+                        f'_Static_assert(sizeof(idle_order) == {count}, "idle_order must list every screen once");\n')
 
 
 # ---- how full the keyboard gets ----
-NAME = f'boardsource_unicorne_{KM.name}'
-ELF = QMK / f'.build/{NAME}.elf'
-OBJ = QMK / f'.build/obj_{NAME}'
-size_lock, sizes = threading.Lock(), {}          # sizes: {(file, when it changed, which half): bytes}
+size_lock, sizes = threading.Lock(), {}          # sizes: {(keyboard, file, when it changed, which half): bytes}
 
 
 def flash(f):
@@ -114,58 +142,58 @@ def flash(f):
     return int(text) + int(data)
 
 
-def compiled(src, tmp, side=None):
+def compiled(b, src, tmp, side=None):
     """Bytes of flash a source file takes, compiled the way the last build did it."""
     out = Path(tmp) / 'size.o'
-    subprocess.run(['arm-none-eabi-gcc', '-c', f'@{OBJ / "cflags.txt"}', *([f'-DDANCE_SIDE_{side}'] if side else []), '-I', str(KM), str(src), '-o', str(out)], cwd=QMK, capture_output=True, check=True)
+    subprocess.run(['arm-none-eabi-gcc', '-c', '-I', str(tmp), f'@{b.obj / "cflags.txt"}', *([f'-DDANCE_SIDE_{side}'] if side else []), '-I', str(KM), str(src), '-o', str(out)], cwd=QMK, capture_output=True, check=True)
     return flash(out)
 
 
-def used(on):
+def used(b, on):
     """Bytes the firmware would take with these screens on (the fuller half, if they get one each), or None if that can't be worked out (nothing built yet, or code that doesn't compile).
     It's the last build without its screens, plus these ones compiled now."""
     try:
         with size_lock, tempfile.TemporaryDirectory() as tmp:
-            in_elf = subprocess.run(['arm-none-eabi-nm', str(ELF)], capture_output=True, text=True, check=True).stdout
+            in_elf = subprocess.run(['arm-none-eabi-nm', str(b.elf)], capture_output=True, text=True, check=True).stdout
             own = dict(re.findall(r'SCREEN\((IDLE_\w+), idle_scene_(\w+)\)', (KM / 'idle_screens.c').read_text()))  # the ones with a file of their own
             files = {f: KM / 'screens' / f'{f}.c' for f in own.values()}
             files |= {m[1]: f for f in KM.glob('screens/*.c') if (m := re.search(r'^void idle_scene_(\w+)\(', f.read_text(), re.M))}
-            total = flash(ELF) - flash(OBJ / 'idle_screens.o') - sum(flash(OBJ / 'screens' / f'{files[f].stem}.o') for f in files if re.search(rf' idle_scene_{f}$', in_elf, re.M))
+            total = flash(b.elf) - flash(b.obj / 'idle_screens.o') - sum(flash(b.obj / 'screens' / f'{files[f].stem}.o') for f in files if re.search(rf' idle_scene_{f}$', in_elf, re.M))
             (Path(tmp) / 'idle_screens.c').write_text((KM / 'idle_screens.c').read_text())
-            (Path(tmp) / 'idle_rotation.h').write_text(re.sub(r'\[(IDLE_\w+)\] = \w+', lambda m: f'[{m[1]}] = {"true" if on.get(m[1]) else "false"}', ROTATION.read_text()))
-            total += compiled(Path(tmp) / 'idle_screens.c', tmp)
+            (Path(tmp) / 'idle_rotation.h').write_text(rotation_text(b, {n: bool(on.get(n)) for n, _ in screens(b)}, order(b)))
+            total += compiled(b, Path(tmp) / 'idle_screens.c', tmp)
             each = []
             for side in sides(on):
                 each.append(total)
                 for n, f in ((n, files[f]) for n, f in own.items() if on.get(n)):
-                    key = f, max(p.stat().st_mtime for p in [f, *KM.glob('*.h'), *(KM / 'screens').glob('*.h'), *(KM / 'screens' / f.stem).rglob('*')]), side if two_sided(n) else None
+                    key = b.name, f, max(p.stat().st_mtime for p in [f, *KM.glob('*.h'), *(KM / 'screens').glob('*.h'), *(KM / 'screens' / f.stem).rglob('*')]), side if two_sided(n) else None
                     if key not in sizes:
-                        sizes[key] = compiled(f, tmp, side)
+                        sizes[key] = compiled(b, f, tmp, side)
                     each[-1] += sizes[key]
             return max(each)
     except (OSError, subprocess.CalledProcessError, IndexError, ValueError, KeyError):
         return None
 
 
-def too_big(n):
-    return f"This won't fit on the Unicorne: it needs {n / SPACE:.0%} of the space ({(n - SPACE) / 1000:,.0f} KB too much). Switch some screens off."
+def too_big(b, n):
+    return f"This won't fit on the {b.label}: it needs {n / SPACE:.0%} of the space ({(n - SPACE) / 1000:,.0f} KB too much). Switch some screens off."
 
 
-def build(label):
+def build(b, label):
     """One firmware file for both halves, or one for each if the dance that's on has two sides."""
     safe = re.sub(r'[^a-z0-9_]+', '_', label.lower()).strip('_') or datetime.now().strftime('screens_%Y%m%d_%H%M')
     made, notes = [], []
-    for side in sides(rotation()):
-        target = NAME + (f'_{side}' if side else '')  # each half has its own build folder, so neither slows the other down
-        r = subprocess.run(['qmk', 'compile', '-kb', 'boardsource/unicorne', '-km', KM.name, *(['-e', f'DANCE_SIDE={side}', '-e', f'TARGET={target}'] if side else [])], cwd=QMK, capture_output=True, text=True)
+    for side in sides(rotation(b)):
+        target = b.name + (f'_{side}' if side else '')  # each half has its own build folder, so neither slows the other down
+        r = subprocess.run(['qmk', 'compile', '-kb', b.kb, '-km', b.folder.name, *(['-e', f'DANCE_SIDE={side}', '-e', f'TARGET={target}'] if side else [])], cwd=QMK, capture_output=True, text=True)
         log = (r.stdout + r.stderr).splitlines()
         problems = [l for l in log if re.search(r'\b(error|warning)\b', l, re.I)]
         if r.returncode != 0:
             return {'ok': False, 'log': '\n'.join((problems or log)[-40:])}
         if (n := flash(QMK / f'.build/{target}.elf')) > SPACE:  # the linker doesn't know about the settings at the end
-            return {'ok': False, 'log': too_big(n)}
+            return {'ok': False, 'log': too_big(b, n)}
         notes += problems
-        made.append((QMK / f'{target}.uf2', QMK / f'{NAME}_added_{safe}{"_" + side[0] if side else ""}.uf2'))
+        made.append((QMK / f'{target}.uf2', QMK / f'{b.name}_added_{safe}{"_" + side[0] if side else ""}.uf2'))
     for new, out in made:  # only once both have worked, so there's never half a pair
         out.write_bytes(new.read_bytes())
         if len(made) > 1:
@@ -184,7 +212,7 @@ short_lock = threading.Lock()
 
 
 def make_shorts():
-    for s in state():
+    for s in (s for b in BOARDS.values() for s in state(b)):
         if s.get('heavy'):
             short(PREVIEWS / s['gif'])
 
@@ -221,14 +249,15 @@ live, live_lock, live_build = {}, threading.Lock(), threading.Lock()
 def build_live(name=None):
     """Compile it if any of the code is newer. Returns the compiler's complaint, or None."""
     with live_build:
-        names = [n for n, _ in screens()]
-        src = [KM / 'tools/preview/live.c', KM / 'idle_screens.c', *sorted(KM.glob('screens/*.c'))]
-        newest = max(p.stat().st_mtime for p in [*src, *KM.glob('*.h'), *KM.glob('screens/**/*.h'), *KM.glob('screens/*/**/*.c')])
+        names = [n for n, _ in every()]
+        src = [KM / 'tools/preview/live.c', KM / 'idle_screens.c', *sorted(KM.glob('screens/*.c')), *([CHOC / 'own_screens.c', CHOC / 'own_famyliar.c'] if CHOC.is_dir() else [])]
+        choc = ['-DCHOC', '-I', str(CHOC), '-I', str(CHOC / 'horizon'), '-I', str(QMK / 'drivers/oled'), '-I', str(QMK / 'platforms')] if CHOC.is_dir() else []
+        newest = max(p.stat().st_mtime for p in [*src, *KM.glob('*.h'), *KM.glob('screens/**/*.h'), *KM.glob('screens/*/**/*.c'), *CHOC.glob('**/*.[ch]')] if p.name != 'idle_rotation.h')
         if LIVE.exists() and LIVE.stat().st_mtime > newest:
             return None
         PREVIEWS.mkdir(exist_ok=True)
         tmp, left = PREVIEWS / '.live_new', PREVIEWS / '.live_new_left'
-        cc = lambda out, *flags: subprocess.run(['cc', '-std=c11', '-O2', '-w', '-DIDLE_ALL_SCREENS', *flags, '-I', str(KM), *map(str, src), '-o', str(out)], capture_output=True, text=True)
+        cc = lambda out, *flags: subprocess.run(['cc', '-std=c11', '-O2', '-w', '-DIDLE_ALL_SCREENS', *flags, *choc, '-I', str(KM), *map(str, src), '-o', str(out)], capture_output=True, text=True)
         r = cc(tmp)
         if not r.returncode and any(two_sided(n) for n in names):
             r = cc(left, '-DDANCE_SIDE_LEFT')
@@ -243,6 +272,8 @@ def build_live(name=None):
 
 def reacts(name):
     """Does this screen's code look at your typing?"""
+    if name in dict(own_screens()):
+        return True
     code = (KM / 'idle_screens.c').read_text()
     fn = re.search(rf'SCREEN\({name}, (\w+)\)', code)
     if not fn:
@@ -263,28 +294,28 @@ def live_start(name):
     log = build_live(name)
     if log:
         return {'ok': False, 'log': log}
-    index = [n for n, _ in screens()].index(name)
+    index = [n for n, _ in every()].index(name)
     sid = secrets.token_hex(8)
     seed = str(secrets.randbelow(10**6))
     p = [subprocess.Popen([str(b), str(index), seed], stdin=subprocess.PIPE, stdout=subprocess.PIPE) for b in ([LIVE_LEFT, LIVE] if two_sided(name) else [LIVE])]
     with live_lock:
         old = [live.pop(k) for k in list(live)[:-3]]  # at most four at a time (other tabs)
-        live[sid] = (p, threading.Lock())
-    for q in (q for ps, _ in old for q in ps):
+        live[sid] = (p, threading.Lock(), 1032 if name in dict(own_screens()) else 520)
+    for q in (q for ps, *_ in old for q in ps):
         q.kill()
     return {'ok': True, 'sid': sid, 'reacts': reacts(name)}
 
 
 def live_step(body):
-    p, lock = live[body['sid']]
+    p, lock, size = live[body['sid']]
     keys = [int(k) & 255 for k in body.get('keys', [])][:30]
     n, wpm = max(1, min(int(body.get('n', 1)), 12000)), max(-1, min(int(body.get('auto', 0)), 200))
     with lock:
         for q in p:
             q.stdin.write((' '.join(map(str, [n, wpm, *keys])) + '\n').encode())
             q.stdin.flush()
-        out = [q.stdout.read(520) for q in p]
-        return b''.join(out) if all(len(o) == 520 for o in out) else b''  # (left half, if it has a side of its own,) right half
+        out = [q.stdout.read(size) for q in p]
+        return b''.join(out) if all(len(o) == size for o in out) else b''  # (left half, if it has a side of its own,) right half
 
 
 def live_stop(sid):
@@ -310,23 +341,25 @@ def preview_info(fn):
     return {'gif': fn, 'v': int(st.st_mtime), 'heavy': st.st_size > HEAVY}
 
 
-def state():
-    on, files = rotation(), {}
+def state(b):
+    on, files = rotation(b), {}
     if (PREVIEWS / 'index.json').exists():
         files = json.loads((PREVIEWS / 'index.json').read_text())
-    desc, big, dance = dict(screens()), megas(), dances()
-    return [{'name': n, 'mega': n in big, 'two': two_sided(n), 'dance': dance.get(n), 'title': TITLES.get(n[5:], n[5:].title()), 'desc': desc[n], 'on': on.get(n, n not in big), **preview_info(files.get(n))} for n in order()]
+    own = dict(own_screens())
+    desc, big, dance = dict(screens(b)), megas(), dances()
+    return [{'name': n, 'mega': n in big, 'two': two_sided(n), 'own': n in own, 'dance': dance.get(n), 'title': TITLES.get(n[5:], n[5:].title()), 'desc': desc[n], 'on': on.get(n, n not in big), **preview_info(files.get(n))} for n in order(b)]
 
 
 PAGE = r'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Unicorne screens</title>
+<title>@LABEL@ screens</title>
 <style>
 :root{--bg:#111316;--panel:#1b1e23;--fg:#e4e6ea;--dim:#8b9099;--on:#5fd38d;--off:#e0606a;--acc:#8ab4ff;--gold:#e9b949}
 *{box-sizing:border-box}body{background:var(--bg);color:var(--fg);font:14px/1.4 -apple-system,system-ui,sans-serif;margin:0}
 header{position:sticky;top:0;z-index:2;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);
  border-bottom:1px solid #2a2e35;padding:14px 22px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+nav{display:flex;gap:3px;padding:3px;border-radius:9px;background:var(--panel)}nav a{padding:6px 13px;border-radius:7px;color:var(--dim);text-decoration:none;font-weight:600}nav a:hover{color:var(--fg)}nav a[aria-current]{background:#39404b;color:var(--fg)}
 h1{font-size:17px;margin:0 12px 0 0}.count{color:var(--dim)}.sp{flex:1}
-input[type=text]{background:var(--panel);color:var(--fg);border:1px solid #333944;border-radius:7px;padding:7px 10px;width:220px}
+input[type=text]{background:var(--panel);color:var(--fg);border:1px solid #333944;border-radius:7px;padding:7px 10px;width:170px}
 button{background:var(--panel);color:var(--fg);border:1px solid #39404b;border-radius:7px;padding:7px 14px;font-weight:600;cursor:pointer}
 button.primary{background:var(--acc);color:#0b1220;border-color:var(--acc)}button:disabled{opacity:.5;cursor:wait}
 main{padding:22px}.cards{display:flex;flex-wrap:wrap;gap:20px}
@@ -350,6 +383,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid #39404b;border-r
 @media(max-width:620px){#zc{height:50vh}#zside{width:100%}}
 .card .ph{display:grid;place-items:center;color:var(--dim);font-size:12px;text-align:center;padding:10px}
 .card.two,.card.two .pic,.card.two img{width:332px}.card.off img{opacity:.3;filter:grayscale(1)}
+.wide .card,.wide .card .pic,.wide .card img,.wide .card .ph{width:220px}.wide .card img,.wide .card .ph{height:424px;border:6px solid #28292f}.wide .card.two,.wide .card.two .pic,.wide .card.two img{width:440px}
 .row{display:flex;width:100%;align-items:center;gap:8px;margin-top:8px;padding:0;border:0;background:none;text-align:left;font-weight:400;cursor:pointer}.t{font-weight:600}.n{color:var(--dim)}
 .sw{margin-left:auto;width:34px;height:20px;border-radius:10px;background:#3a3f48;position:relative;flex:none;transition:background .15s}
 .sw::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
@@ -360,12 +394,12 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid #39404b;border-r
 #tx{position:absolute;top:8px;right:8px;padding:2px 9px;border:0;background:none;font-size:18px;line-height:1.3}
 .ok{color:var(--on)}.bad{color:var(--off)}
 </style>
-<header><h1>Right screen: idle screens</h1><span class="count" id="count"></span><span id="full" title="How much of the keyboard’s space the firmware would take with these screens on" hidden><span class="bar"><i id="fullb"></i></span><span id="fulln" role="status"></span></span><span class="sp"></span>
-<input type="text" id="label" placeholder="name for the .uf2 (optional)">
+<header><nav aria-label="Keyboard">@TABS@</nav><h1>Right screen</h1><span class="count" id="count"></span><span id="full" title="How much of the keyboard’s space the firmware would take with these screens on" hidden><span class="bar"><i id="fullb"></i></span><span id="fulln" role="status"></span></span><span class="sp"></span>
+<input type="text" id="label" placeholder="file name (optional)">
 <button id="shuf" title="Shuffle the play order">Shuffle order</button><button id="reset" title="Back to the original order">Reset order</button>
 <button id="prev">Refresh previews</button><button class="primary" id="build">Build firmware</button></header>
 <div id="toast" popover="manual" role="status"><div id="tt"></div><div id="tb"></div><button id="tx" aria-label="Dismiss">×</button></div><main><section id="mega" hidden><h2>Mega screens</h2><div class="sub">These take up most of the keyboard’s space, so only one can be on. Picking one switches the others off. Each starts by itself when its song plays in Apple Music. One for both screens gets a firmware file for each half.</div><div class="cards" id="megas"></div></section>
-<h2>Screens</h2><div class="sub">Any number of these can be on.</div><div class="cards" id="grid"></div></main>
+<h2>Screens</h2><div class="sub">Any number of these can be on.<span id="mid" hidden> Most were made for a screen half as wide, so they sit in the middle of this one.</span></div><div class="cards" id="grid"></div></main>
 <dialog id="zoom" aria-labelledby="zt"><div id="zin"><canvas id="zc" width="192" height="768" tabindex="0" aria-label="Live preview; type to send it keys"></canvas><div id="zside">
 <div id="zsww"><button class="row" id="zsw" role="switch"><span class="t" id="zt"></span><span class="sw"></span></button></div><div id="zd"></div><div id="zdance" hidden></div>
 <div id="zstat"></div>
@@ -375,6 +409,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid #39404b;border-r
 <div id="znote"></div><div class="btns"><button id="zrest">Stop typing for a minute</button></div>
 <div class="btns end"><button id="zre">Redraw grid picture</button><button id="zx">Close</button></div></div></div></dialog>
 <script>
+const KB = @KB@, DRAFT = 'draft-' + KB.id; // the keyboard this page is about
 let S = [], ORIG = [];
 const $ = id => document.getElementById(id);
 function draw() {
@@ -417,14 +452,18 @@ function press(code) {
   const [k, b] = POS[code] || POS.KeyF; queue.push(k); b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 120);
 }
 function paint(d) {
-  const two = d.length > 520; // the left half's picture, then the right's
-  ctx.clearRect(0, 0, 432, 768);
+  const own = d.length === 1032, two = d.length === 1040, size = own ? 1032 : 520, W = KB.wide, edge = own ? 0 : (W - 32) / 2; // two: the left half's picture, then the right's
+  ctx.clearRect(0, 0, $('zc').width, 768);
   for (let k = 0; k < (two ? 2 : 1); k++) {
-    const o = k * 520, X = k * 240; ctx.fillStyle = '#121418'; ctx.fillRect(X, 0, 192, 768);
-    for (let r = 0; r < 128; r++) for (let c = 0; c < 32; c++) { const y = 31 - c; ctx.fillStyle = d[o + (y >> 3) * 128 + r] >> (y & 7) & 1 ? '#d7ebff' : '#1b1e24'; ctx.fillRect(X + c * 6, r * 6, 5, 5); }
+    const o = k * size, X = k * (W * 6 + 48); ctx.fillStyle = '#121418'; ctx.fillRect(X, 0, W * 6, 768);
+    for (let r = 0; r < 128; r++) for (let c = 0; c < W; c++) {
+      const x = c - edge, y = 31 - x, on = own ? d[(r >> 3) * 64 + c] >> (r & 7) & 1 : x >= 0 && x < 32 && d[o + (y >> 3) * 128 + r] >> (y & 7) & 1;
+      ctx.fillStyle = on ? '#d7ebff' : '#1b1e24'; ctx.fillRect(X + c * 6, r * 6, 5, 5);
+    }
   }
-  const s = (d[512] | d[513] << 8 | d[514] << 16 | d[515] << 24) / 1000;
-  $('zstat').textContent = `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')} · ${d[516]} wpm${d[517] ? ' · holding still' : ''}`;
+  const T = size - 8;
+  const s = (d[T] | d[T + 1] << 8 | d[T + 2] << 16 | d[T + 3] << 24) / 1000;
+  $('zstat').textContent = `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')} · ${d[T + 4]} wpm${d[T + 5] ? ' · holding still' : ''}`;
 }
 let chain = Promise.resolve(); // one request at a time, in order
 function step(n = 1) {
@@ -441,7 +480,7 @@ function stop() { run++; if (sid) fetch('/live/stop', {method: 'POST', body: JSO
 function setPaused(p) { paused = p; $('zpause').textContent = p ? 'Play' : 'Pause'; }
 function setAuto(w) { auto = w; $('auto').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.w === w)); }
 async function start(s) {
-  stop(); setPaused(false); const me = run; $('zstat').textContent = 'Starting…'; $('zc').width = s.two ? 432 : 192; $('zc').style.aspectRatio = s.two ? '9/16' : ''; $('zc').style.background = s.two ? 'none' : '';
+  stop(); setPaused(false); const me = run; $('zstat').textContent = 'Starting…'; const one = KB.wide * 6; $('zc').width = s.two ? one * 2 + 48 : one; $('zc').style.aspectRatio = $('zc').width + '/768'; $('zc').style.background = s.two ? 'none' : '';
   let r; try { r = await (await fetch('/live/start', {method: 'POST', body: JSON.stringify({name: s.name})})).json(); } catch (e) { r = {ok: false, log: String(e)}; }
   if (me !== run) { if (r.sid) fetch('/live/stop', {method: 'POST', body: JSON.stringify({sid: r.sid})}); return; }
   if (!r.ok) { $('zstat').textContent = 'Couldn’t start it: ' + r.log; return; }
@@ -467,7 +506,7 @@ function zoom(s) {
 }
 async function redraw(s) { // the picture in the grid: just this one, even while all of them are being refreshed
   $('zre').disabled = true; $('zre').textContent = 'Drawing grid picture…';
-  let r; try { r = await (await fetch('/preview', {method: 'POST', body: JSON.stringify({name: s.name})})).json(); } catch (e) { r = {ok: false}; }
+  let r; try { r = await (await fetch('/preview', {method: 'POST', body: JSON.stringify({kb: KB.id, name: s.name})})).json(); } catch (e) { r = {ok: false}; }
   $('zre').disabled = false; $('zre').textContent = r.ok ? 'Redraw grid picture' : 'Couldn’t draw it; try again';
   if (r.ok) { s.gif = r.screen.gif; s.v = r.screen.v; s.heavy = r.screen.heavy; draw(); }
 }
@@ -481,19 +520,19 @@ $('zoom').onkeydown = e => {
   if (e.target.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return; // these work the button
   e.preventDefault(); if (!e.repeat && !$('ztype').hidden) press(e.code);
 };
-$('zoom').onclose = () => { if ($('zoom').open) return; stop(); history.replaceState(0, '', '/'); // (already open again on another screen)
+$('zoom').onclose = () => { if ($('zoom').open) return; stop(); history.replaceState(0, '', location.pathname + location.search); // (already open again on another screen)
   Z = null; };
 addEventListener('pagehide', stop); addEventListener('pageshow', e => { if (e.persisted && Z) start(Z); });
 // switches and order you've changed but not built yet survive a visit to a dance's pages
 let SAVED = '';
 const picks = () => JSON.stringify(S.map(s => [s.name, s.on]));
-function keep() { sessionStorage.draft = JSON.stringify([SAVED, picks()]); }
+function keep() { sessionStorage[DRAFT] = JSON.stringify([SAVED, picks()]); }
 function count() { keep(); const n = S.filter(x => x.on).length; $('count').textContent = `${n} of ${S.length} in the rotation`; weigh(); }
 let FULL = null, asked = 0; // how full the keyboard would be: {full: 0.7, why: ''}
 const ons = () => Object.fromEntries(S.map(s => [s.name, s.on]));
 async function weigh() {
   const me = ++asked; FULL = null; await sleep(150); if (me !== asked) return; // still switching
-  let r = {}; try { r = await (await fetch('/size', {method: 'POST', body: JSON.stringify({on: ons()})})).json(); } catch (e) {}
+  let r = {}; try { r = await (await fetch('/size', {method: 'POST', body: JSON.stringify({kb: KB.id, on: ons()})})).json(); } catch (e) {}
   if (me !== asked) return;
   FULL = r; $('full').hidden = !r.full; if (!r.full) return;
   const p = r.why ? Math.max(101, Math.round(r.full * 100)) : Math.min(100, Math.round(r.full * 100));
@@ -508,9 +547,9 @@ function say(t, cls, stay) { // a toast: first line is the title; it goes away b
 }
 $('tx').onclick = () => $('toast').hidePopover();
 async function load() {
-  S = await (await fetch('/state')).json(); ORIG = S.map(s => s.name); SAVED = picks();
+  S = await (await fetch('/state?kb=' + KB.id)).json(); ORIG = S.map(s => s.name); SAVED = picks();
   try {
-    const [was, now] = JSON.parse(sessionStorage.draft);
+    const [was, now] = JSON.parse(sessionStorage[DRAFT]);
     if (was === SAVED) S = JSON.parse(now).map(([n, on]) => Object.assign(S.find(s => s.name === n), {on}));
   } catch (e) {} // nothing kept
   draw();
@@ -523,7 +562,7 @@ $('shuf').onclick = () => {
 $('reset').onclick = () => { S.sort((a, b) => BASE.indexOf(a.name) - BASE.indexOf(b.name)); draw(); say('Original order\nClick “Build firmware” to use it.'); };
 async function post(path, body) {
   const btns = ['build', 'prev', 'shuf', 'reset'].map($); btns.forEach(b => b.disabled = true);
-  try { return await (await fetch(path, {method: 'POST', body: JSON.stringify(body || {})})).json(); }
+  try { return await (await fetch(path, {method: 'POST', body: JSON.stringify({kb: KB.id, ...body})})).json(); }
   catch (e) { return {ok: false, log: 'Lost touch with the server. Is it still running?'}; }
   finally { btns.forEach(b => b.disabled = false); }
 }
@@ -532,9 +571,10 @@ $('build').onclick = async () => {
   say('Building the firmware…\nAbout a minute. You can keep looking around.', '', true);
   const r = await post('/build', {on: ons(), order: S.map(s => s.name), label: $('label').value});
   if (r.ok) { SAVED = picks(); keep(); }
-  say(r.ok ? (r.files.length > 1 ? `Firmware built: one file for each half\nLeft half:\n${r.files[0]}\n\nRight half:\n${r.files[1]}\n\nFlash each half with its own file (double-tap reset, drag onto the drive), and keep the USB cable in the left half.` : `Firmware built\n${r.files[0]}\n\nFlash it to both halves (double-tap reset, drag onto the drive).`) + `\n\n${r.log}` : 'Build failed\n' + r.log, r.ok ? 'ok' : 'bad', true);
+  say(r.ok ? (r.files.length > 1 ? `Firmware built: one file for each half\nLeft half:\n${r.files[0]}\n\nRight half:\n${r.files[1]}\n\nFlash each half with its own file (${KB.flash}), and keep the USB cable in the left half.` : `Firmware built\n${r.files[0]}\n\nFlash it to both halves (${KB.flash}).`) + `\n\n${r.log}` : 'Build failed\n' + r.log, r.ok ? 'ok' : 'bad', true);
 };
 $('prev').onclick = async () => { say('Redrawing all the previews…\nThis takes several minutes. Clicking a picture still works.', '', true); const r = await post('/previews'); say(r.ok ? 'Previews updated' : 'Redrawing the previews failed\n' + r.log, r.ok ? 'ok' : 'bad', true); load(); };
+document.body.classList.toggle('wide', KB.wide > 32); $('mid').hidden = KB.wide < 64;
 load().then(() => { const s = S.find(s => '#' + s.name === location.hash); if (s && !Z) zoom(s); });
 </script></html>'''
 
@@ -561,11 +601,16 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        path = self.path.split('?')[0]
+        path, _, query = self.path.partition('?')
+        kb = parse_qs(query).get('kb', [''])[0]
+        kb = kb if kb in BOARDS else next(iter(BOARDS))
+        b = BOARDS[kb]
         if path == '/':
-            return self.send(PAGE.replace('%s', json.dumps([n for n, _ in screens()]), 1), 'text/html; charset=utf-8')
+            tabs = ''.join(f'<a href="/?kb={k}"{" aria-current=page" if k == kb else ""}>{v.label}</a>' for k, v in BOARDS.items())
+            about = {'id': kb, 'wide': b.wide, 'flash': b.flash_how}
+            return self.send(PAGE.replace('@LABEL@', b.label).replace('@TABS@', tabs).replace('@KB@', json.dumps(about)).replace('%s', json.dumps([n for n, _ in screens(b)]), 1), 'text/html; charset=utf-8')
         if path == '/state':
-            return self.send(json.dumps(state()))
+            return self.send(json.dumps(state(b)))
         if path.startswith(('/previews/', '/short/')):
             f = (PREVIEWS / path.split('/', 2)[2]).resolve()
             if f.parent == PREVIEWS.resolve() and f.is_file() and f.suffix == '.gif':
@@ -592,7 +637,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == '/live/step':
                 data = live_step(body)
                 return self.send(data, 'application/octet-stream') if data else self.send('{"error": "stopped"}', code=410)
-            if self.path == '/live/start' and body.get('name') in dict(screens()):
+            if self.path == '/live/start' and body.get('name') in dict(every()):
                 return self.send(json.dumps(live_start(body['name'])))
             if self.path == '/live/stop':
                 live_stop(body.get('sid'))
@@ -602,6 +647,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send('{"error": "not found"}', code=404)
 
     def route(self, body):
+        b = BOARDS[body.get('kb') or next(iter(BOARDS))]
         if True:
             if self.path == '/build':
                 on = {k: bool(v) for k, v in body.get('on', {}).items()}
@@ -609,18 +655,18 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(json.dumps({'ok': False, 'log': 'Keep at least one screen on.'}))
                 if sum(on.get(n, False) for n in megas()) > 1:
                     return self.send(json.dumps({'ok': False, 'log': 'Only one mega screen fits at a time. Switch the others off.'}))
-                if (n := used(on)) and n > SPACE:
-                    return self.send(json.dumps({'ok': False, 'log': too_big(n)}))
-                write_rotation(on, body.get('order') or order())
-                return self.send(json.dumps(build(body.get('label', ''))))
+                if (n := used(b, on)) and n > SPACE:
+                    return self.send(json.dumps({'ok': False, 'log': too_big(b, n)}))
+                b.rotation.write_text(rotation_text(b, on, body.get('order') or order(b)))
+                return self.send(json.dumps(build(b, body.get('label', ''))))
             if self.path == '/size':
-                n = used(body.get('on', {}))
-                return self.send(json.dumps({'full': n and n / SPACE, 'why': too_big(n) if n and n > SPACE else ''}))
+                n = used(b, body.get('on', {}))
+                return self.send(json.dumps({'full': n and n / SPACE, 'why': too_big(b, n) if n and n > SPACE else ''}))
             if self.path == '/preview':  # just one
                 name = body.get('name')
-                if name not in dict(screens()):
+                if name not in dict(screens(b)):
                     return self.send(json.dumps({'ok': False, 'log': 'No such screen.'}))
-                return self.send(json.dumps({**previews(name), 'screen': next(s for s in state() if s['name'] == name)}))
+                return self.send(json.dumps({**previews(name), 'screen': next(s for s in state(b) if s['name'] == name)}))
             if self.path == '/previews':
                 return self.send(json.dumps(previews()))
             self.send('{"error": "not found"}', code=404)
@@ -631,5 +677,5 @@ if __name__ == '__main__':
         threading.Timer(0.6, webbrowser.open, [f'http://localhost:{PORT}/']).start()
     for job in (build_live, make_shorts):  # get these ready, so the page is quick
         threading.Thread(target=job, daemon=True).start()
-    print(f'Unicorne screens: http://localhost:{PORT}/  (Ctrl-C to stop)')
+    print(f'Keyboard screens: http://localhost:{PORT}/  (Ctrl-C to stop)')
     ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()

@@ -114,7 +114,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #define OLED_ALL_BLOCKS_MASK (((((OLED_BLOCK_TYPE)1 << (OLED_BLOCK_COUNT - 1)) - 1) << 1) | 1)
 
-#define OLED_IC_HAS_HORIZONTAL_MODE (OLED_IC == OLED_IC_SSD1306)
+#define OLED_IC_HAS_HORIZONTAL_MODE (OLED_IC == OLED_IC_SSD1306 || OLED_IC == OLED_IC_SSD1312)
 #define OLED_IC_COM_PINS_ARE_COLUMNS (OLED_IC == OLED_IC_SH1107)
 
 #ifndef OLED_COM_PIN_COUNT
@@ -124,6 +124,8 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #        define OLED_COM_PIN_COUNT 64
 #    elif OLED_IC == OLED_IC_SH1107
 #        define OLED_COM_PIN_COUNT 128
+#    elif OLED_IC == OLED_IC_SSD1312
+#        define OLED_COM_PIN_COUNT 64
 #    else
 #        error Invalid OLED_IC value
 #    endif
@@ -131,6 +133,23 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #ifndef OLED_COM_PIN_OFFSET
 #    define OLED_COM_PIN_OFFSET 0
+#endif
+
+// SSD1312 support from Keebart (github.com/Keebart/vial-qmk-keebart)
+#ifndef OLED_CHARGE_PUMP_VALUE
+#    if OLED_IC == OLED_IC_SSD1312
+#        define OLED_CHARGE_PUMP_VALUE 0x12 // 7.5 V (0x52 = 8.0 V, 0x72 = 9.0 V, 0x92 = 10.0 V)
+#    else
+#        define OLED_CHARGE_PUMP_VALUE 0x14
+#    endif
+#endif
+// Panels wired the other way round, left to right
+#ifdef OLED_FLIP_SEGMENT
+#    define OLED_SEG_NORMAL SEGMENT_REMAP
+#    define OLED_SEG_180 SEGMENT_REMAP_INV
+#else
+#    define OLED_SEG_NORMAL SEGMENT_REMAP_INV
+#    define OLED_SEG_180 SEGMENT_REMAP
 #endif
 
 // i2c defines
@@ -316,7 +335,7 @@ bool oled_init(oled_rotation_t rotation) {
         DISPLAY_START_LINE | 0x00,
 #endif
         CHARGE_PUMP,
-        0x14,
+        OLED_CHARGE_PUMP_VALUE,
 #if OLED_IC_HAS_HORIZONTAL_MODE
         // MEMORY_MODE is unsupported on SH1106 (Page Addressing only)
         MEMORY_MODE,
@@ -333,7 +352,7 @@ bool oled_init(oled_rotation_t rotation) {
 
     if (!HAS_FLAGS(oled_rotation, OLED_ROTATION_180)) {
         static const uint8_t PROGMEM display_normal[] = {
-            I2C_CMD, SEGMENT_REMAP_INV, COM_SCAN_DEC, DISPLAY_OFFSET, OLED_COM_PIN_OFFSET,
+            I2C_CMD, OLED_SEG_NORMAL, COM_SCAN_DEC, DISPLAY_OFFSET, OLED_COM_PIN_OFFSET,
         };
         if (!oled_send_cmd_P(display_normal, ARRAY_SIZE(display_normal))) {
             print("oled_init cmd normal rotation failed\n");
@@ -341,7 +360,7 @@ bool oled_init(oled_rotation_t rotation) {
         }
     } else {
         static const uint8_t PROGMEM display_flipped[] = {
-            I2C_CMD, SEGMENT_REMAP, COM_SCAN_INC, DISPLAY_OFFSET, (OLED_COM_PIN_COUNT - OLED_COM_PIN_OFFSET) % OLED_COM_PIN_COUNT,
+            I2C_CMD, OLED_SEG_180, COM_SCAN_INC, DISPLAY_OFFSET, (OLED_COM_PIN_COUNT - OLED_COM_PIN_OFFSET) % OLED_COM_PIN_COUNT,
         };
         if (!oled_send_cmd_P(display_flipped, ARRAY_SIZE(display_flipped))) {
             print("display_flipped failed\n");

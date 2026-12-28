@@ -2756,7 +2756,7 @@ void idle_scene_pendulum(const idle_in_t *in); // screens/pendulum.c
 #ifdef IDLE_ALL_SCREENS
 #    define BUILT_IN(id) true
 #else
-#    include "idle_rotation.h"
+#    include <idle_rotation.h> // <>: a keyboard that shares these files has its own
 #    define BUILT_IN(id) idle_screen_on[id]
 #    define PLUS_ON(id) +idle_screen_on[id]
 void two_mega_screens(void) __attribute__((error("only one mega screen fits (IDLE_MEGA in idle_screens.h): switch the others off in idle_rotation.h")));

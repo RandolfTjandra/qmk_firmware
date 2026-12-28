@@ -5,6 +5,9 @@
 #include <stdlib.h>
 #include "idle_screens.h"
 #include "randolf_logo_katakana.h"
+#ifdef CHOC
+#    include "choc_screens.h" // the screens only that keyboard has: 1024 bytes a frame
+#endif
 
 // A plausible key: home row and space most, the corners least (for the heatmap and stats).
 static uint8_t next_key(unsigned r) {
@@ -43,6 +46,14 @@ int main(int argc, char **argv) {
                           .now = (uint32_t)t + 1, .nkeys = (uint8_t)key, .keys = &pos};
         idle_render((uint8_t)screen, &in, raw);
         if (screen == IDLE_PACHINKO && idle_wants_card(IDLE_PACHINKO)) idle_resume(IDLE_PACHINKO); // no ID card here
+#ifdef CHOC
+        if (screen >= IDLE_SCREENS) {
+            uint8_t wide[1024];
+            own_render((uint8_t)screen, &in, wide);
+            fwrite(wide, 1, sizeof wide, stdout);
+            continue;
+        }
+#endif
         fwrite(raw, 1, 512, stdout);
     }
     return 0;

@@ -24,6 +24,23 @@
 #    define GLITCH_IDLE_MS 60000 // screens animate this long after your last key, then hold still so they can time out
 #endif
 
+// Puts a finished picture on this half's screen. A keyboard with another kind of screen has its own version.
+__attribute__((weak)) void screen_send(const uint8_t *buf, bool left) {
+    oled_write_raw((const char *)buf, GLITCH_BUF_SIZE);
+}
+
+// A keyboard can have screens of its own, numbered from IDLE_SCREENS up. screen_own draws one (raw gets a 32x128
+// version, for the dissolves) and says if it did; it's called every frame. screen_send_own puts it on the screen.
+__attribute__((weak)) bool screen_own(uint8_t screen, const idle_in_t *in, uint8_t *raw) {
+    return false;
+}
+__attribute__((weak)) void screen_send_own(void) {}
+
+static bool draw_idle(uint8_t screen, const idle_in_t *in, uint8_t *raw) {
+    idle_render(screen, in, raw);
+    return screen_own(screen, in, raw);
+}
+
 // Plays the boot animation into buf for the first few seconds after the screen starts.
 // Returns false (and leaves buf alone) once it's over.
 static bool boot_frame(uint8_t *buf, const uint8_t *dest, uint32_t now, bool flipped) {
@@ -121,7 +138,7 @@ static void render_master(void) {
     // Left screen is mounted the other way round: upright (r, c) = panel (127 - r, c).
     if (boot_frame(out, src, now, true)) {
         last_layer = layer; // no layer-change glitch for whatever layer we booted into
-        oled_write_raw((const char *)out, sizeof(out));
+        screen_send(out, true);
         return;
     }
 
@@ -140,7 +157,7 @@ static void render_master(void) {
     // Each half runs its own copy of the glitch engine; here it only fires on layer changes.
     glitch_render(out, src, now, false);
     if (!glitch_active()) memcpy(out, src, sizeof(out));
-    oled_write_raw((const char *)out, sizeof(out)); // only changed bytes get sent to the screen
+    screen_send(out, true); // only changed bytes get sent to the screen
 }
 
 // Right screen: one of the idle screens (idle_screens.c), swapping (through a streak dissolve)
@@ -160,7 +177,11 @@ static uint8_t idle_screen = 0; // the left half decides (idle_order); synced to
 static uint32_t idle_screen_since = 0;
 static uint8_t  card_taps         = 0; // how many times "ran" was typed; sent to the right half
 
-#include "idle_rotation.h" // which screens are in the rotation, and their order (edit there, or with tools/screens.py)
+#include <idle_rotation.h> // which screens are in the rotation, and their order (edit there, or with tools/screens.py)
+
+#ifndef IDLE_COUNT
+#    define IDLE_COUNT IDLE_SCREENS // more on a keyboard with screens of its own
+#endif
 
 static uint8_t idle_pos = 0; // where we are in idle_order
 
@@ -200,9 +221,9 @@ static uint8_t dance_now(uint32_t now, int32_t *ms) {
 }
 
 static void next_idle_screen(void) {
-    for (int i = 0; i < IDLE_SCREENS; i++) { // the next one in idle_order that's switched on
-        idle_pos    = (idle_pos + 1) % IDLE_SCREENS;
-        idle_screen = idle_order[idle_pos] % IDLE_SCREENS;
+    for (int i = 0; i < IDLE_COUNT; i++) { // the next one in idle_order that's switched on
+        idle_pos    = (idle_pos + 1) % IDLE_COUNT;
+        idle_screen = idle_order[idle_pos] % IDLE_COUNT;
         if (idle_screen_on[idle_screen]) break;
     }
     idle_screen_since = timer_read32();
@@ -296,7 +317,7 @@ static void idle_screen_rpc(uint8_t in_len, const void *in, uint8_t out_len, voi
     }
     dance_on    = msg[MSG_DANCE];
     dance_still = msg[MSG_DANCE] == 2;
-    idle_screen = msg[MSG_SCREEN] % IDLE_SCREENS;
+    idle_screen = msg[MSG_SCREEN] % IDLE_COUNT;
     card_req    = msg[MSG_TAPS];
     for (uint8_t i = 0; i < msg[MSG_NKEYS] && MSG_KEYS + i < in_len; i++)
         if (key_rx_n < sizeof(key_rx)) key_rx[key_rx_n++] = msg[MSG_KEYS + i];
@@ -305,7 +326,7 @@ static void idle_screen_rpc(uint8_t in_len, const void *in, uint8_t out_len, voi
 }
 
 void keyboard_post_init_user(void) {
-    idle_screen = idle_order[0] % IDLE_SCREENS;
+    idle_screen = idle_order[0] % IDLE_COUNT;
     if (!idle_screen_on[idle_screen]) next_idle_screen(); // the first screen is switched off: use the next one
     transaction_register_rpc(RPC_ID_USER_IDLE_SCREEN, idle_screen_rpc);
 }
@@ -357,10 +378,10 @@ static void render_secondary(void) {
     idle_in_t in = {.t = now - screen_start, .idle = idle, .wpm = get_current_wpm(), .key = key, .rest = idle >= GLITCH_IDLE_MS && !dance && !idle_playing, .now = now, .nkeys = nkeys, .keys = keys,
                     .song = dance, .song_ms = dance_still ? dance_at : (int32_t)(now - dance_zero)};
     last_key       = last_input_activity_time();
-    idle_render(shown_screen, &in, frame);
+    bool own = draw_idle(shown_screen, &in, frame);
 
     if (boot_frame(buf, frame, now, false)) { // upright (r, c) = panel (r, 31 - c)
-        oled_write_raw((const char *)buf, GLITCH_BUF_SIZE);
+        screen_send(buf, false);
         screen_start = now; // the idle screen starts once the boot animation is over
         return;
     }
@@ -381,7 +402,7 @@ static void render_secondary(void) {
             idle_resume(shown_screen); // pachinko starts on a fresh round
             screen_start = now;
             in.t         = 0;
-            idle_render(shown_screen, &in, frame);
+            own = draw_idle(shown_screen, &in, frame);
             glitch_transition(now, SWAP_TRANSITION_MS, snap);
         } else {
             // The ID card shows when you type "ran", and after a pachinko 大当り (the board stays
@@ -402,7 +423,7 @@ static void render_secondary(void) {
                 on_card = !on_card;
                 if (!on_card && card_from_win) { // back from a win's card: next pachinko round
                     idle_resume(shown_screen);
-                    idle_render(shown_screen, &in, frame);
+                    own = draw_idle(shown_screen, &in, frame);
                 }
                 if (!on_card) card_from_win = false;
                 glitch_transition(now, SWAP_TRANSITION_MS, snap);
@@ -411,9 +432,13 @@ static void render_secondary(void) {
         }
     }
     const uint8_t *src = on_card ? RIGHT_ALT : frame;
-    glitch_render(buf, src, now, active && !(dance && dance_still)); // paused: stand still
+    glitch_render(buf, src, now, active && !own && !(dance && dance_still)); // paused: stand still
+    if (own && !on_card && !glitch_active()) {
+        screen_send_own();
+        return;
+    }
     if (!glitch_active()) memcpy(buf, src, GLITCH_BUF_SIZE); // animated screens change every frame
-    oled_write_raw((const char *)buf, GLITCH_BUF_SIZE);     // only changed bytes get sent to the screen
+    screen_send(buf, false);     // only changed bytes get sent to the screen
 }
 
 bool oled_task_user(void) {

@@ -8,6 +8,9 @@
 #include <string.h>
 #include "idle_screens.h"
 #include "randolf_logo_katakana.h"
+#ifdef CHOC
+#    include "choc_screens.h" // the screens only that keyboard has: 1024 bytes of picture instead of 512
+#endif
 
 enum { FRAME = 50, WINDOW = 60 }; // typing speed is counted over the last 3 s
 
@@ -16,7 +19,7 @@ int main(int argc, char **argv) {
     int      screen = atoi(argv[1]), wpm = 0, presses[WINDOW] = {0};
     uint32_t t = 0, last_key = 0, f = 0;
     char     line[512];
-    uint8_t  raw[512] = {0};
+    uint8_t  raw[512] = {0}, wide[1024] = {0};
     srand((unsigned)atoi(argv[2]));
     idle_init((const uint8_t *)randolf_logo_katakana);
     idle_seed((uint32_t)atoi(argv[2]));
@@ -44,10 +47,13 @@ int main(int argc, char **argv) {
                               .now = t + 1, .nkeys = (uint8_t)nkeys, .keys = keys};
             idle_render((uint8_t)screen, &in, raw);
             if (idle_wants_card((uint8_t)screen)) idle_resume((uint8_t)screen); // no ID card here
+#ifdef CHOC
+            if (screen >= IDLE_SCREENS && (!in.rest || !f)) own_render((uint8_t)screen, &in, wide);
+#endif
             rest = in.rest;
         }
         uint8_t tail[8] = {(uint8_t)t, (uint8_t)(t >> 8), (uint8_t)(t >> 16), (uint8_t)(t >> 24), (uint8_t)wpm, rest};
-        fwrite(raw, 1, sizeof raw, stdout), fwrite(tail, 1, sizeof tail, stdout), fflush(stdout);
+        screen >= IDLE_SCREENS ? fwrite(wide, 1, sizeof wide, stdout) : fwrite(raw, 1, sizeof raw, stdout), fwrite(tail, 1, sizeof tail, stdout), fflush(stdout);
     }
     return 0;
 }
