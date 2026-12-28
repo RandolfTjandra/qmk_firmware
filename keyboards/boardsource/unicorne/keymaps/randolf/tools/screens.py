@@ -11,8 +11,9 @@ boardsource_unicorne_randolf_added_<name>.uf2 in the qmk_firmware folder, ready 
 A dance made with fan-cam links to its camera page and its other cameras on the fan-cam site, which has
 to be running (./fan-cam site). fan-cam.json says which screen is which.
 
-Mega screens (gold, in their own section; IDLE_MEGA in idle_screens.h) take most of the flash, so
-switching one on switches the others off.
+Mega screens (gold, in their own section; IDLE_MEGA in idle_screens.h) take most of the Unicorne's flash, so
+switching one on switches the others off. The Corne Choc Pro has room for several, and 64x128 dances of its own
+(OWN_MEGA in its choc_screens.h, dances/ and its own fan-cam.json).
 
 A dance for both screens (it has screens/<name>/left and right) is too big for one half twice over, so Build then
 makes two files, ..._L.uf2 and ..._R.uf2, one for each half. With anything else it's one file for both.
@@ -35,7 +36,7 @@ PREVIEWS = KM / 'previews'
 SITE = 'http://localhost:8770'                   # fan-cam's own site
 PORT = 8765
 CHOC = KM.parents[3] / 'keebart/corne_choc_pro/keymaps' / KM.name
-SPACE = 2048 * 1024 - 8192                       # bytes for firmware: 2 MB, less the end, where the keyboard keeps its settings
+SETTINGS = 8192                                  # bytes at the end of the flash, where a keyboard keeps its settings
 HEAVY = 600_000                                  # previews bigger than this (bytes) are cut to a 5 s clip in the grid
 TITLES = {'HORIZON': 'Keebart Horizon', 'FAMYLIAR': 'Famyliar', 'KEEBART': 'Keebart status', 'CHIIKAWA': 'Chiikawa', 'ECHO': 'Echo', 'TRAIN': 'Train sign', 'SYNTH': 'Synthwave', 'NEON': 'Neon sign',
           'RAIN': 'Katakana rain', 'HANKO': 'Hanko', 'REACTIVE': 'Typing-reactive', 'CASSETTE': 'Cassette',
@@ -56,8 +57,10 @@ busy_one = threading.Lock()                      # single previews don't wait fo
 
 class Board:
     """A keyboard. Its folder has its idle_rotation.h; one with `own` screens has a choc_screens.h too."""
-    def __init__(self, label, kb, folder, wide, flash_how):
+    def __init__(self, label, kb, folder, wide, flash_how, mb=2):
         self.label, self.kb, self.folder, self.wide, self.flash_how = label, kb, folder, wide, flash_how
+        self.space = mb * 1024 * 1024 - SETTINGS  # bytes for firmware
+        self.many = mb > 2  # room for more than one mega screen
         self.rotation = folder / 'idle_rotation.h'
         self.name = f'{kb.replace("/", "_")}_{folder.name}'  # what qmk calls its files
         self.elf, self.obj = QMK / f'.build/{self.name}.elf', QMK / f'.build/obj_{self.name}'
@@ -66,7 +69,7 @@ class Board:
 BOARDS = {'unicorne': Board('Unicorne', 'boardsource/unicorne', KM, 32, 'double-tap reset, drag onto the drive')}
 if CHOC.is_dir():
     BOARDS['choc'] = Board('Corne Choc Pro', 'keebart/corne_choc_pro/standard', CHOC, 64,
-                           'through the holes underneath, hold BOOT, tap RESET, let go of BOOT, then drag it onto the drive')
+                           'through the holes underneath, hold BOOT, tap RESET, let go of BOOT, then drag it onto the drive', 16)
 
 
 def screens(b=None):
@@ -86,9 +89,23 @@ def every():
 
 
 def megas():
-    """The screens that are too big to have more than one of."""
-    m = re.search(r'#define IDLE_MEGA\(X\)(.*)', (KM / 'idle_screens.h').read_text())
-    return re.findall(r'X\((IDLE_\w+)\)', m[1]) if m else []
+    """The big ones, on any keyboard. The Unicorne has room for one at a time."""
+    found = []
+    for f in (KM / 'idle_screens.h', CHOC / 'choc_screens.h'):
+        m = re.search(r'#define (?:IDLE|OWN)_MEGA\(X\)(.*)', f.read_text()) if f.exists() else None
+        found += re.findall(r'X\((IDLE_\w+)\)', m[1]) if m else []
+    return found
+
+
+def own_dances():
+    """{screen: its file in the Choc's dances/}: the 64x128 ones made with fan-cam."""
+    f = CHOC / 'own_screens.c'
+    return {n: CHOC / 'dances' / f'{d}.c' for n, d in re.findall(r'^\s+DANCE\((IDLE_\w+), wide_scene_(\w+)\);', f.read_text(), re.M)} if f.exists() else {}
+
+
+def title(n, desc):
+    """An own dance is called what fan-cam wrote after it in choc_screens.h."""
+    return desc.removesuffix(', made with fan-cam') if n in own_dances() else TITLES.get(n[5:], n[5:].title())
 
 
 def folder(n):
@@ -159,14 +176,16 @@ def used(b, on):
             files = {f: KM / 'screens' / f'{f}.c' for f in own.values()}
             files |= {m[1]: f for f in KM.glob('screens/*.c') if (m := re.search(r'^void idle_scene_(\w+)\(', f.read_text(), re.M))}
             total = flash(b.elf) - flash(b.obj / 'idle_screens.o') - sum(flash(b.obj / 'screens' / f'{files[f].stem}.o') for f in files if re.search(rf' idle_scene_{f}$', in_elf, re.M))
+            wide = own_dances() if b.wide > 32 else {}
+            total -= sum(flash(b.obj / 'dances' / f'{f.stem}.o') for f in wide.values() if re.search(rf' wide_scene_{f.stem}$', in_elf, re.M))
             (Path(tmp) / 'idle_screens.c').write_text((KM / 'idle_screens.c').read_text())
             (Path(tmp) / 'idle_rotation.h').write_text(rotation_text(b, {n: bool(on.get(n)) for n, _ in screens(b)}, order(b)))
             total += compiled(b, Path(tmp) / 'idle_screens.c', tmp)
             each = []
             for side in sides(on):
                 each.append(total)
-                for n, f in ((n, files[f]) for n, f in own.items() if on.get(n)):
-                    key = b.name, f, max(p.stat().st_mtime for p in [f, *KM.glob('*.h'), *(KM / 'screens').glob('*.h'), *(KM / 'screens' / f.stem).rglob('*')]), side if two_sided(n) else None
+                for n, f in [*((n, files[f]) for n, f in own.items() if on.get(n)), *((n, f) for n, f in wide.items() if on.get(n))]:
+                    key = b.name, f, max(p.stat().st_mtime for p in [f, *KM.glob('*.h'), *(KM / 'screens').glob('*.h'), *f.with_suffix('').rglob('*')]), side if two_sided(n) else None
                     if key not in sizes:
                         sizes[key] = compiled(b, f, tmp, side)
                     each[-1] += sizes[key]
@@ -176,7 +195,7 @@ def used(b, on):
 
 
 def too_big(b, n):
-    return f"This won't fit on the {b.label}: it needs {n / SPACE:.0%} of the space ({(n - SPACE) / 1000:,.0f} KB too much). Switch some screens off."
+    return f"This won't fit on the {b.label}: it needs {n / b.space:.0%} of the space ({(n - b.space) / 1000:,.0f} KB too much). Switch some screens off."
 
 
 def build(b, label):
@@ -190,7 +209,7 @@ def build(b, label):
         problems = [l for l in log if re.search(r'\b(error|warning)\b', l, re.I)]
         if r.returncode != 0:
             return {'ok': False, 'log': '\n'.join((problems or log)[-40:])}
-        if (n := flash(QMK / f'.build/{target}.elf')) > SPACE:  # the linker doesn't know about the settings at the end
+        if (n := flash(QMK / f'.build/{target}.elf')) > b.space:  # the linker doesn't know about the settings at the end
             return {'ok': False, 'log': too_big(b, n)}
         notes += problems
         made.append((QMK / f'{target}.uf2', QMK / f'{b.name}_added_{safe}{"_" + side[0] if side else ""}.uf2'))
@@ -250,7 +269,7 @@ def build_live(name=None):
     """Compile it if any of the code is newer. Returns the compiler's complaint, or None."""
     with live_build:
         names = [n for n, _ in every()]
-        src = [KM / 'tools/preview/live.c', KM / 'idle_screens.c', *sorted(KM.glob('screens/*.c')), *([CHOC / 'own_screens.c', CHOC / 'own_famyliar.c'] if CHOC.is_dir() else [])]
+        src = [KM / 'tools/preview/live.c', KM / 'idle_screens.c', *sorted(KM.glob('screens/*.c')), *([CHOC / 'own_screens.c', CHOC / 'own_famyliar.c', *sorted(CHOC.glob('dances/*.c'))] if CHOC.is_dir() else [])]
         choc = ['-DCHOC', '-I', str(CHOC), '-I', str(CHOC / 'horizon'), '-I', str(QMK / 'drivers/oled'), '-I', str(QMK / 'platforms')] if CHOC.is_dir() else []
         newest = max(p.stat().st_mtime for p in [*src, *KM.glob('*.h'), *KM.glob('screens/**/*.h'), *KM.glob('screens/*/**/*.c'), *CHOC.glob('**/*.[ch]')] if p.name != 'idle_rotation.h')
         if LIVE.exists() and LIVE.stat().st_mtime > newest:
@@ -273,7 +292,7 @@ def build_live(name=None):
 def reacts(name):
     """Does this screen's code look at your typing?"""
     if name in dict(own_screens()):
-        return True
+        return name not in own_dances()
     code = (KM / 'idle_screens.c').read_text()
     fn = re.search(rf'SCREEN\({name}, (\w+)\)', code)
     if not fn:
@@ -328,8 +347,7 @@ def live_stop(sid):
 
 def dances():
     """{screen: its page on the fan-cam site}, for the screens made with fan-cam (fan-cam.json)"""
-    f = KM / 'fan-cam.json'
-    made = {k: v.split('/', 1) for k, v in json.loads(f.read_text()).items()} if f.exists() else {}
+    made = {k: v.split('/', 1) for f in (CHOC / 'fan-cam.json', KM / 'fan-cam.json') if f.exists() for k, v in json.loads(f.read_text()).items()}
     return {k: {'url': f'{SITE}/outputs/{name}/', 'version': v} for k, (name, v) in made.items()}
 
 
@@ -347,7 +365,7 @@ def state(b):
         files = json.loads((PREVIEWS / 'index.json').read_text())
     own = dict(own_screens())
     desc, big, dance = dict(screens(b)), megas(), dances()
-    return [{'name': n, 'mega': n in big, 'two': two_sided(n), 'own': n in own, 'dance': dance.get(n), 'title': TITLES.get(n[5:], n[5:].title()), 'desc': desc[n], 'on': on.get(n, n not in big), **preview_info(files.get(n))} for n in order(b)]
+    return [{'name': n, 'mega': n in big, 'two': two_sided(n), 'own': n in own, 'dance': dance.get(n), 'title': title(n, desc[n]), 'desc': desc[n], 'on': on.get(n, n not in big), **preview_info(files.get(n))} for n in order(b)]
 
 
 PAGE = r'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -398,7 +416,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid #39404b;border-r
 <input type="text" id="label" placeholder="file name (optional)">
 <button id="shuf" title="Shuffle the play order">Shuffle order</button><button id="reset" title="Back to the original order">Reset order</button>
 <button id="prev">Refresh previews</button><button class="primary" id="build">Build firmware</button></header>
-<div id="toast" popover="manual" role="status"><div id="tt"></div><div id="tb"></div><button id="tx" aria-label="Dismiss">×</button></div><main><section id="mega" hidden><h2>Mega screens</h2><div class="sub">These take up most of the keyboard’s space, so only one can be on. Picking one switches the others off. Each starts by itself when its song plays in Apple Music. One for both screens gets a firmware file for each half.</div><div class="cards" id="megas"></div></section>
+<div id="toast" popover="manual" role="status"><div id="tt"></div><div id="tb"></div><button id="tx" aria-label="Dismiss">×</button></div><main><section id="mega" hidden><h2>Mega screens</h2><div class="sub" id="megan">These take up most of the keyboard’s space, so only one can be on. Picking one switches the others off. Each starts by itself when its song plays in Apple Music. One for both screens gets a firmware file for each half.</div><div class="cards" id="megas"></div></section>
 <h2>Screens</h2><div class="sub">Any number of these can be on.<span id="mid" hidden> Most were made for a screen half as wide, so they sit in the middle of this one.</span></div><div class="cards" id="grid"></div></main>
 <dialog id="zoom" aria-labelledby="zt"><div id="zin"><canvas id="zc" width="192" height="768" tabindex="0" aria-label="Live preview; type to send it keys"></canvas><div id="zside">
 <div id="zsww"><button class="row" id="zsw" role="switch"><span class="t" id="zt"></span><span class="sw"></span></button></div><div id="zd"></div><div id="zdance" hidden></div>
@@ -430,7 +448,7 @@ function face(s) { s.card.className = 'card ' + (s.two ? 'two ' : '') + (s.on ? 
 function toggle(s) {
   if (s.on && S.filter(x => x.on).length === 1) return say('Keep at least one screen on.', 'bad');
   s.on = !s.on; face(s);
-  if (s.mega && s.on) S.filter(x => x.mega && x.on && x !== s).forEach(x => { x.on = false; face(x); say(`${s.title} is on\n${x.title} is off now: only one mega screen fits.`); });
+  if (s.mega && s.on && !KB.many) S.filter(x => x.mega && x.on && x !== s).forEach(x => { x.on = false; face(x); say(`${s.title} is on\n${x.title} is off now: only one mega screen fits.`); });
   if (Z === s) zswitch(); count();
 }
 // ---- the big preview: the real firmware code, live ----
@@ -575,6 +593,7 @@ $('build').onclick = async () => {
 };
 $('prev').onclick = async () => { say('Redrawing all the previews…\nThis takes several minutes. Clicking a picture still works.', '', true); const r = await post('/previews'); say(r.ok ? 'Previews updated' : 'Redrawing the previews failed\n' + r.log, r.ok ? 'ok' : 'bad', true); load(); };
 document.body.classList.toggle('wide', KB.wide > 32); $('mid').hidden = KB.wide < 64;
+if (KB.many) $('megan').textContent = 'These are the big ones. Several can be on, as long as they fit. Each starts by itself when its song plays in Apple Music. If a song has a wide one and a narrow one, the wide one plays.';
 load().then(() => { const s = S.find(s => '#' + s.name === location.hash); if (s && !Z) zoom(s); });
 </script></html>'''
 
@@ -607,7 +626,7 @@ class Handler(BaseHTTPRequestHandler):
         b = BOARDS[kb]
         if path == '/':
             tabs = ''.join(f'<a href="/?kb={k}"{" aria-current=page" if k == kb else ""}>{v.label}</a>' for k, v in BOARDS.items())
-            about = {'id': kb, 'wide': b.wide, 'flash': b.flash_how}
+            about = {'id': kb, 'wide': b.wide, 'many': b.many, 'flash': b.flash_how}
             return self.send(PAGE.replace('@LABEL@', b.label).replace('@TABS@', tabs).replace('@KB@', json.dumps(about)).replace('%s', json.dumps([n for n, _ in screens(b)]), 1), 'text/html; charset=utf-8')
         if path == '/state':
             return self.send(json.dumps(state(b)))
@@ -653,15 +672,15 @@ class Handler(BaseHTTPRequestHandler):
                 on = {k: bool(v) for k, v in body.get('on', {}).items()}
                 if not any(on.values()):
                     return self.send(json.dumps({'ok': False, 'log': 'Keep at least one screen on.'}))
-                if sum(on.get(n, False) for n in megas()) > 1:
+                if not b.many and sum(on.get(n, False) for n in megas()) > 1:
                     return self.send(json.dumps({'ok': False, 'log': 'Only one mega screen fits at a time. Switch the others off.'}))
-                if (n := used(b, on)) and n > SPACE:
+                if (n := used(b, on)) and n > b.space:
                     return self.send(json.dumps({'ok': False, 'log': too_big(b, n)}))
                 b.rotation.write_text(rotation_text(b, on, body.get('order') or order(b)))
                 return self.send(json.dumps(build(b, body.get('label', ''))))
             if self.path == '/size':
                 n = used(b, body.get('on', {}))
-                return self.send(json.dumps({'full': n and n / SPACE, 'why': too_big(b, n) if n and n > SPACE else ''}))
+                return self.send(json.dumps({'full': n and n / b.space, 'why': too_big(b, n) if n and n > b.space else ''}))
             if self.path == '/preview':  # just one
                 name = body.get('name')
                 if name not in dict(screens(b)):

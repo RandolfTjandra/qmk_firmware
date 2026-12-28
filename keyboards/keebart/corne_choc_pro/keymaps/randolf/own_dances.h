@@ -1,0 +1,10 @@
+#pragma once
+#include "song_dance.h"
+#include "choc_screens.h"
+
+// Songs with a 64x128 dance of this keyboard's own. The one that's switched on goes before the shared 32x128 one of the
+// same song (song_dance.h, which also explains the numbers). fan-cam writes the lines.
+#define OWN_DANCES
+static const song_dance_t own_dances[] = {
+    {0, 0, {0, 0}}, // no song (the list can't be empty)
+};

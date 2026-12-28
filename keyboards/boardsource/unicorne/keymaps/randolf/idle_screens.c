@@ -2769,7 +2769,7 @@ void two_mega_screens(void) __attribute__((error("only one mega screen fits (IDL
 bool idle_playing = false;
 
 void idle_render(uint8_t screen, const idle_in_t *in, uint8_t *raw) {
-#ifndef IDLE_ALL_SCREENS
+#if !defined(IDLE_ALL_SCREENS) && !defined(IDLE_MEGAS_FIT) // (a keyboard with more space says so in its config.h)
     if (0 IDLE_MEGA(PLUS_ON) > 1) two_mega_screens(); // stops the build
 #endif
     idle_playing = false; // unless the screen says so

@@ -5,6 +5,10 @@ UNICORNE = keyboards/boardsource/unicorne/keymaps/randolf
 include $(UNICORNE)/rules.mk
 VPATH += $(HERE) $(HERE)/horizon $(UNICORNE) keyboards/boardsource
 SRC += choc_screen.c own_screens.c own_famyliar.c
+SRC +=  # the 64x128 dances (one file each), added by fan-cam
+
+# It has 16 MB of flash. QMK thinks 2 (config.h says it to the part that keeps the settings, at the very end).
+LDFLAGS += -Wl,--defsym=FLASH_LEN=16384k
 
 OLED_ENABLE = yes
 OLED_DRIVER = ssd1306

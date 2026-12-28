@@ -14,7 +14,7 @@ KM = Path(__file__).resolve().parents[2]          # the keymap folder
 OUT = KM / 'previews'
 BIN = OUT / '.harness'
 CHOC = KM.parents[3] / 'keebart/corne_choc_pro/keymaps' / KM.name  # a keyboard that shares these screens and has some of its own
-CHOC_FLAGS = ['-DCHOC', '-I', str(CHOC), '-I', str(KM.parents[4] / 'drivers/oled'), '-I', str(KM.parents[4] / 'platforms'), str(CHOC / 'own_screens.c'), str(CHOC / 'own_famyliar.c'), '-I', str(CHOC / 'horizon')] if CHOC.is_dir() else []
+CHOC_FLAGS = ['-DCHOC', '-I', str(CHOC), '-I', str(KM.parents[4] / 'drivers/oled'), '-I', str(KM.parents[4] / 'platforms'), str(CHOC / 'own_screens.c'), str(CHOC / 'own_famyliar.c'), *map(str, sorted(CHOC.glob('dances/*.c'))), '-I', str(CHOC / 'horizon')] if CHOC.is_dir() else []
 S, ON, OFF, BEZEL = 5, (215, 235, 255), (14, 16, 22), (40, 42, 48)
 # how long to simulate (ms), and when typing stops (so you see the face doze off etc.)
 RUNS = {'IDLE_CHIIKAWA': (20000, 4000), 'IDLE_REACTIVE': (11000, 8500), 'IDLE_PACHINKO': (45000, 45000), 'IDLE_MISSION': (30000, 30000),
@@ -75,7 +75,7 @@ def to_wide_image(buf):  # 64x128, upright: 16 rows of 64 bytes, 8 dots down eac
 
 
 def render(index, name):
-    ms, stop = RUNS.get(name, (12000, 12000))
+    ms, stop = RUNS.get(name, (24000, 20000) if name.startswith('IDLE_WIDE') else (12000, 12000))
     def frames_of(b):
         raw = subprocess.run([str(b), str(index), str(ms), str(stop)], capture_output=True, check=True).stdout
         if name in dict(own_screens()):

@@ -189,10 +189,22 @@ static uint8_t idle_pos = 0; // where we are in idle_order
 static bool dance_skipped = false; // "kai" was typed during the dance: leave it until the song is next started
 static bool dance_held    = false; // the music is paused and the dance stands still (only when it's on both screens)
 
+#if __has_include(<own_dances.h>) // a keyboard with dances of its own: they come before the shared ones
+#    include <own_dances.h>
+#endif
+
 static uint8_t dance_screen(const song_dance_t *d) { // the song's screen that's built in
     for (int i = 0; i < 2; i++)
         if (idle_screen_on[d->screens[i]]) return d->screens[i];
     return IDLE_SCREENS; // none
+}
+
+static const song_dance_t *dance_find(uint32_t id) {
+#ifdef OWN_DANCES
+    for (unsigned i = 0; i < sizeof(own_dances) / sizeof(*own_dances); i++)
+        if (id && own_dances[i].id == id && dance_screen(&own_dances[i]) != IDLE_SCREENS) return &own_dances[i];
+#endif
+    return song_dance_find(id);
 }
 
 // The screen to dance on and how far into the dance the music is; IDLE_SCREENS if no dance should be showing.
@@ -202,7 +214,7 @@ static uint8_t dance_now(uint32_t now, int32_t *ms) {
     dance_held = false;
     if (!np_song(now, &id, &song_ms)) {
 #ifdef DANCE_SIDE_LEFT
-        const song_dance_t *was = last_id && !dance_skipped && np_held(now, &id, &song_ms) ? song_dance_find(id) : 0;
+        const song_dance_t *was = last_id && !dance_skipped && np_held(now, &id, &song_ms) ? dance_find(id) : 0;
         if (was) {
             *ms        = (int32_t)song_ms - was->first_ms;
             dance_held = true;
@@ -214,7 +226,7 @@ static uint8_t dance_now(uint32_t now, int32_t *ms) {
     }
     if (id != last_id || song_ms + 5000 < last_ms) dance_skipped = false; // another song, or this one again
     last_id = id, last_ms = song_ms;
-    const song_dance_t *d = song_dance_find(id);
+    const song_dance_t *d = dance_find(id);
     if (!d || dance_skipped) return IDLE_SCREENS;
     *ms = (int32_t)song_ms - d->first_ms;
     return dance_screen(d);

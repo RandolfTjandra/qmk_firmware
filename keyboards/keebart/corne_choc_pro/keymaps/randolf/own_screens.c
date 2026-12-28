@@ -4,6 +4,12 @@
 #include <string.h>
 #include "choc_screens.h"
 #include "glcdfont.c"
+#ifdef IDLE_ALL_SCREENS
+#    define BUILT_IN(id) true
+#else
+#    include "idle_rotation.h"
+#    define BUILT_IN(id) idle_screen_on[id]
+#endif
 #include "horizon/preset.c"
 
 static uint32_t left_keys = 0, right_keys = 0; // pressed since start-up
@@ -43,6 +49,16 @@ static void keebart_status(const idle_in_t *in, uint8_t *up) {
     text(up, 2, 15, "KEEBART");
 }
 
+// ---- the 64x128 dances (dances/), made with fan-cam. One that's switched off is left out of the firmware.
+uint8_t wide_cv[128][WIDE / 8]; // what they draw on
+#define DANCE(id, draw) \
+    case id: { \
+        void draw(const idle_in_t *in, uint8_t *up); \
+        if (BUILT_IN(id)) draw(in, up); \
+        else memset(up, 0, WIDE_BUF_SIZE); \
+        return true; \
+    }
+
 // ---- Horizon (horizon/), the one it comes with now, and Famyliar (famyliar/): both take a kso_state_t
 void famyliar_render(kso_canvas_t *canvas, const kso_state_t *state);
 
@@ -74,6 +90,7 @@ bool own_render(uint8_t screen, const idle_in_t *in, uint8_t *up) {
         case IDLE_HORIZON: preset(kso_preset_render, in, up); return true;
         case IDLE_FAMYLIAR: preset(famyliar_render, in, up); return true;
         case IDLE_KEEBART: keebart_status(in, up); return true;
+        // the dances
     }
     return false;
 }

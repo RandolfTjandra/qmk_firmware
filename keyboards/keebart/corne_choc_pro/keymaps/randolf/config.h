@@ -16,6 +16,10 @@
 #undef OLED_BRIGHTNESS
 #define OLED_BRIGHTNESS 64
 
+// 16 MB of flash (rules.mk has it too), so more than one of the big dances fits
+#define WEAR_LEVELING_RP2040_FLASH_SIZE (16 * 1024 * 1024)
+#define IDLE_MEGAS_FIT
+
 #define SELECT_SOFT_SERIAL_SPEED 2
 #define SPLIT_WATCHDOG_TIMEOUT 4000
 

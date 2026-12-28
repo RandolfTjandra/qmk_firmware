@@ -10,6 +10,9 @@ enum {
 };
 #define IDLE_COUNT CHOC_SCREENS
 
+// The 64x128 dances among them: 1 to 3 MB each.
+#define OWN_MEGA(X)
+
 #define WIDE 64
 #define WIDE_BUF_SIZE (WIDE * 128 / 8) // upright: 16 rows of 64 bytes, each byte 8 dots down
 
