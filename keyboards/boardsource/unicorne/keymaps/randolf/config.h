@@ -16,3 +16,7 @@
 
 // OLED brightness, 0-255 (QMK's default is 255). 75%, to slow burn-in on both screens.
 #define OLED_BRIGHTNESS 191
+
+// Send pictures to the screens four times as fast (QMK's default is 100000). A full picture then takes
+// about 15 ms instead of 60, so big movements fit in the 50 ms between frames. Take this out if a screen glitches.
+#define I2C1_CLOCK_SPEED 400000
