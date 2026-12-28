@@ -1,6 +1,10 @@
-// WANNABE. Made with fan-cam (wannabe/balanced/32_128).
+// WANNABE. Made with fan-cam (wannabe/split/32_128).
 #include "kit.h"
-#include "balanced/scene.c"
+#ifdef DANCE_SIDE_LEFT // each half has its own (rules.mk)
+#    include "balanced/left/scene.c"
+#else
+#    include "balanced/right/scene.c"
+#endif
 
 void idle_scene_balanced(const idle_in_t *in) {
     static uint32_t last = 0, t0 = 0;

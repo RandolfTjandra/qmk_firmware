@@ -61,7 +61,7 @@ enum {
     IDLE_KNITTING,  // knitting: a stitch per key; the scarf knits ランドルフ, then hearts
     IDLE_AQUARIUM,  // aquarium: keys drop food and the fish race to it
     IDLE_PENDULUM,  // pendulum wave: fourteen pendulums drift into waves and line up again
-    IDLE_BALANCED,  // ITZY WANNABE, following whoever dances the most, with quick pans
+    IDLE_BALANCED,  // WANNABE · Split keyboard, made with fan-cam
     IDLE_LIKETHAT,  // BLACKPINK How You Like That, following whoever dances the most, with quick pans
     IDLE_DDD,       // EXID DDD, following whoever dances the most, with quick pans
     IDLE_LOVEOPTIONS, // BESTie Love Options, following whoever dances the most, with quick pans

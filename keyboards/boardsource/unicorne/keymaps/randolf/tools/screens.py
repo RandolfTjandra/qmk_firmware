@@ -44,7 +44,7 @@ TITLES = {'CHIIKAWA': 'Chiikawa', 'ECHO': 'Echo', 'TRAIN': 'Train sign', 'SYNTH'
           'SHOOTER': 'Space shooter', 'SKYSCRAPER': 'Skyscraper', 'SHISHI': 'Shishi-odoshi', 'CANDLE': 'Candle', 'CAT': 'Sleepy cat',
           'ECG': 'Heart monitor', 'BOUNCE': 'Bouncing name tag', 'RAMEN': 'Ramen', 'BOOT': 'Computer start-up', 'ANTFARM': 'Ant farm',
           'KNITTING': 'Knitting', 'AQUARIUM': 'Aquarium', 'PENDULUM': 'Pendulum wave',
-          'BALANCED': 'WANNABE · Even screen time', 'LIKETHAT': 'How You Like That · Even screen time', 'DDD': 'DDD · Even screen time',
+          'BALANCED': 'WANNABE · Split keyboard', 'LIKETHAT': 'How You Like That · Even screen time', 'DDD': 'DDD · Even screen time',
           'LOVEOPTIONS': 'Love Options · Even screen time', 'ABRACADABRA': 'Abracadabra · Lead in each shot'}
 busy = threading.Lock()
 busy_one = threading.Lock()                      # single previews don't wait for a build or a full refresh
