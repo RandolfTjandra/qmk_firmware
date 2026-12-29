@@ -116,7 +116,7 @@ def folder(n):
 
 def two_sided(n):
     """A dance for both screens: it needs a build for each half."""
-    d = folder(n)
+    d = own_dances()[n].with_suffix('') if n in own_dances() else folder(n)
     return bool(d) and all((d / s / 'scene.c').exists() for s in ('left', 'right'))
 
 
@@ -470,12 +470,12 @@ function press(code) {
   const [k, b] = POS[code] || POS.KeyF; queue.push(k); b.classList.add('hit'); setTimeout(() => b.classList.remove('hit'), 120);
 }
 function paint(d) {
-  const own = d.length === 1032, two = d.length === 1040, size = own ? 1032 : 520, W = KB.wide, edge = own ? 0 : (W - 32) / 2; // two: the left half's picture, then the right's
+  const own = d.length % 1032 === 0, two = d.length === 1040 || d.length === 2064, size = own ? 1032 : 520, W = KB.wide, edge = own ? 0 : (W - 32) / 2; // two: the left half's picture, then the right's
   ctx.clearRect(0, 0, $('zc').width, 768);
   for (let k = 0; k < (two ? 2 : 1); k++) {
     const o = k * size, X = k * (W * 6 + 48); ctx.fillStyle = '#121418'; ctx.fillRect(X, 0, W * 6, 768);
     for (let r = 0; r < 128; r++) for (let c = 0; c < W; c++) {
-      const x = c - edge, y = 31 - x, on = own ? d[(r >> 3) * 64 + c] >> (r & 7) & 1 : x >= 0 && x < 32 && d[o + (y >> 3) * 128 + r] >> (y & 7) & 1;
+      const x = c - edge, y = 31 - x, on = own ? d[o + (r >> 3) * 64 + c] >> (r & 7) & 1 : x >= 0 && x < 32 && d[o + (y >> 3) * 128 + r] >> (y & 7) & 1;
       ctx.fillStyle = on ? '#d7ebff' : '#1b1e24'; ctx.fillRect(X + c * 6, r * 6, 5, 5);
     }
   }

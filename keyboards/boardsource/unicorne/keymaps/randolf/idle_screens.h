@@ -72,6 +72,9 @@ enum {
 // Mega screens take most of the flash (about 1.4 MB each), so only one of them can be switched on.
 #define IDLE_MEGA(X) X(IDLE_BALANCED) X(IDLE_LIKETHAT) X(IDLE_DDD) X(IDLE_LOVEOPTIONS) X(IDLE_ABRACADABRA)
 
+// The dances with a side for each half (screens/<name>/left and right). fan-cam keeps this up to date.
+#define IDLE_TWO(X) X(IDLE_BALANCED)
+
 #define IDLE_BUF_SIZE 512 // 128x32 raw OLED buffer
 
 typedef struct {

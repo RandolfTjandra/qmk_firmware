@@ -12,7 +12,7 @@ or pick screens and build in the Unicorne keymap's `tools/screens.py`: the keybo
 - `choc_screen.c`: the 64x128 screens. The Unicorne's 32x128 pictures go in the middle.
 - `choc_screens.h`, `own_screens.c`: screens only this keyboard has. `horizon/` and `famyliar/` come from Keebart/display-presets (MIT).
 
-- `dances/`: 64x128 dances, put there by fan-cam's Export. `own_dances.h` says which song starts which, `fan-cam.json` which camera each one is.
+- `dances/`: 64x128 dances, put there by fan-cam's Export. `own_dances.h` says which song starts which, `fan-cam.json` which camera each one is. One with a side for each half (`dances/<name>/left` and `right`) fills both screens while its song plays. Build then makes two files, L and R, like on the Unicorne; the other dances stay on the right screen.
 
 It's built for 16 MB of flash (`rules.mk` and `config.h`), so several dances can be on at once. **Check that on the real board first.**
 

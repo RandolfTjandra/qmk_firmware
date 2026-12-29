@@ -45,7 +45,10 @@ def own_screens():
 def two_sided(name):
     """A dance for both screens: screens/<name>/left and right."""
     m = re.search(rf'SCREEN\({name}, idle_scene_(\w+)\)', (KM / 'idle_screens.c').read_text())
-    return bool(m) and all((KM / 'screens' / m[1] / s / 'scene.c').exists() for s in ('left', 'right'))
+    base = KM / 'screens'
+    if not m and (CHOC / 'own_screens.c').exists():
+        m, base = re.search(rf'DANCE\({name}, wide_scene_(\w+)\)', (CHOC / 'own_screens.c').read_text()), CHOC / 'dances'
+    return bool(m) and all((base / m[1] / s / 'scene.c').exists() for s in ('left', 'right'))
 
 
 def build_harness(out, *flags):

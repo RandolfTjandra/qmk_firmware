@@ -78,16 +78,26 @@ static const char *const layer_imgs[] = {layer0_img, layer1_img, layer2_img, lay
 // This half's side of a dance that's on both screens, instead of everything else while its song plays. False if there's none.
 static uint8_t dance_now(uint32_t now, int32_t *ms);
 static bool    dance_held;
+#    if __has_include(<own_dances.h>)
+static bool left_own = false; // it's one of this keyboard's own, so screen_send_own has all of it
+static bool two_sides(uint8_t screen);
+#    else
+#        define two_sides(screen) true
+#    endif
 static bool    left_dance(uint8_t *src, uint32_t now) {
     static uint8_t  frame[GLITCH_BUF_SIZE];
     static uint32_t start = 0;
     static bool     on    = false;
     int32_t         ms;
     uint8_t         screen = dance_now(now, &ms);
-    if (screen == IDLE_SCREENS) return on = false;
+    if (screen == IDLE_SCREENS || !two_sides(screen)) return on = false; // (the others are for the right screen only)
     if (!on) on = true, start = now;
     idle_in_t in = {.t = now - start, .now = now, .song = true, .song_ms = ms};
+#    if __has_include(<own_dances.h>)
+    left_own = draw_idle(screen, &in, frame);
+#    else
     idle_render(screen, &in, frame);
+#    endif
     for (int i = 0; i < GLITCH_BUF_SIZE; i++) { // this screen is mounted the other way round
         uint8_t b = frame[GLITCH_BUF_SIZE - 1 - i];
         b      = (uint8_t)(b >> 4 | b << 4);
@@ -156,6 +166,12 @@ static void render_master(void) {
     }
     // Each half runs its own copy of the glitch engine; here it only fires on layer changes.
     glitch_render(out, src, now, false);
+#if defined(DANCE_SIDE_LEFT) && __has_include(<own_dances.h>)
+    if (dance && left_own && !glitch_active()) {
+        screen_send_own();
+        return;
+    }
+#endif
     if (!glitch_active()) memcpy(out, src, sizeof(out));
     screen_send(out, true); // only changed bytes get sent to the screen
 }
@@ -199,6 +215,13 @@ static uint8_t dance_screen(const song_dance_t *d) { // the song's screen that's
     return IDLE_SCREENS; // none
 }
 
+#if defined(DANCE_SIDE_LEFT) && defined(OWN_DANCES)
+static bool two_sides(uint8_t screen) { // has a side for each half
+#    define IS_IT(id) || screen == id
+    return false IDLE_TWO(IS_IT) OWN_TWO(IS_IT);
+}
+#endif
+
 static const song_dance_t *dance_find(uint32_t id) {
 #ifdef OWN_DANCES
     for (unsigned i = 0; i < sizeof(own_dances) / sizeof(*own_dances); i++)
@@ -215,7 +238,7 @@ static uint8_t dance_now(uint32_t now, int32_t *ms) {
     if (!np_song(now, &id, &song_ms)) {
 #ifdef DANCE_SIDE_LEFT
         const song_dance_t *was = last_id && !dance_skipped && np_held(now, &id, &song_ms) ? dance_find(id) : 0;
-        if (was) {
+        if (was && two_sides(dance_screen(was))) {
             *ms        = (int32_t)song_ms - was->first_ms;
             dance_held = true;
             return dance_screen(was);
