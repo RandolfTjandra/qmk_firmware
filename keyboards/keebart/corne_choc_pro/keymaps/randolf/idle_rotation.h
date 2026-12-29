@@ -64,6 +64,7 @@ static const bool idle_screen_on[IDLE_COUNT] = {
     [IDLE_DDD] = false,
     [IDLE_LOVEOPTIONS] = false,
     [IDLE_ABRACADABRA] = false,
+    [IDLE_ITZYCAKEDANCEPRACTICEK] = false,
     [IDLE_HORIZON] = true,
     [IDLE_FAMYLIAR] = true,
     [IDLE_KEEBART] = false,
@@ -135,6 +136,7 @@ static const uint8_t idle_order[] = {
     IDLE_KNITTING,
     IDLE_AQUARIUM,
     IDLE_PENDULUM,
+    IDLE_ITZYCAKEDANCEPRACTICEK,
     IDLE_VISUNSET,
     IDLE_VIOUTLINE,
 };

@@ -2750,6 +2750,7 @@ void idle_scene_ddd(const idle_in_t *in); // screens/ddd.c
 void idle_scene_loveoptions(const idle_in_t *in); // screens/loveoptions.c
 void idle_scene_abracadabra(const idle_in_t *in); // screens/abracadabra.c
 void idle_scene_pendulum(const idle_in_t *in); // screens/pendulum.c
+void idle_scene_itzycakedancepracticek(const idle_in_t *in); // screens/itzycakedancepracticek.c
 
 // Screens switched off in idle_rotation.h are left out of the firmware: the switches are constants, so the
 // compiler drops the call, and with it the screen's code and pictures. The desktop previews build them all.
@@ -2835,6 +2836,7 @@ void idle_render(uint8_t screen, const idle_in_t *in, uint8_t *raw) {
         SCREEN(IDLE_ABRACADABRA, idle_scene_abracadabra);
         SCREEN(IDLE_PENDULUM, idle_scene_pendulum);
         SCREEN(IDLE_CHIIKAWA, screen_chiikawa);
+        SCREEN(IDLE_ITZYCAKEDANCEPRACTICEK, idle_scene_itzycakedancepracticek);
     }
     memset(raw, 0, IDLE_BUF_SIZE);
     for (int r = 0; r < H; r++) {

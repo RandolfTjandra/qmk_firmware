@@ -53,7 +53,8 @@ TITLES = {'HORIZON': 'Keebart Horizon', 'FAMYLIAR': 'Famyliar', 'KEEBART': 'Keeb
           'ECG': 'Heart monitor', 'BOUNCE': 'Bouncing name tag', 'RAMEN': 'Ramen', 'BOOT': 'Computer start-up', 'ANTFARM': 'Ant farm',
           'KNITTING': 'Knitting', 'AQUARIUM': 'Aquarium', 'PENDULUM': 'Pendulum wave',
           'BALANCED': 'WANNABE · Split keyboard', 'LIKETHAT': 'How You Like That · Even screen time', 'DDD': 'DDD · Even screen time',
-          'LOVEOPTIONS': 'Love Options · Even screen time', 'ABRACADABRA': 'Abracadabra · Lead in each shot'}
+          'LOVEOPTIONS': 'Love Options · Even screen time', 'ABRACADABRA': 'Abracadabra · Lead in each shot',
+          'ITZYCAKEDANCEPRACTICEK': 'ITZY "CAKE" Dance Practice (4K) · Balanced'}
 busy = threading.Lock()
 busy_one = threading.Lock()                      # single previews don't wait for a build or a full refresh
 
