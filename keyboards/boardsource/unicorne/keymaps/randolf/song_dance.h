@@ -26,15 +26,15 @@ typedef struct {
 #define LOVEOPTIONS_DANCE 0, {IDLE_LOVEOPTIONS, IDLE_LOVEOPTIONS}
 #define ABRACADABRA_DANCE 0, {IDLE_ABRACADABRA, IDLE_ABRACADABRA}
 static const song_dance_t song_dances[] = {
-    {0xeeb45841, 1157, {IDLE_BALANCED, IDLE_BALANCED}}, // WANNABE — ITZY
-    {0xda91fa70, WANNABE_DANCE},  // WANNABE (English Version) — ITZY
-    {0x9e5a515a, WANNABE_DANCE},  // WANNABE (Inst.) — ITZY
+    {0xeeb45841, 1319, {IDLE_BALANCED, IDLE_BALANCED}}, // WANNABE — ITZY
+    {0xda91fa70, 1319, {IDLE_BALANCED, IDLE_BALANCED}}, // WANNABE (English Version) — ITZY
+    {0x9e5a515a, 1319, {IDLE_BALANCED, IDLE_BALANCED}}, // WANNABE (Inst.) — ITZY
     {0xe99f5563, LIKETHAT_DANCE}, // How You Like That — BLACKPINK
     {0x425147c0, LIKETHAT_DANCE}, // How You Like That (Japan Version) — BLACKPINK
     {0xe1d0378f, DDD_DANCE},      // DDD — EXID
-    {0x3759b513, LOVEOPTIONS_DANCE}, // Love Options — BESTie
-    {0x289fa4a8, LOVEOPTIONS_DANCE}, // Love Options (Instrumental) — BESTie
-    {0x001148bc, LOVEOPTIONS_DANCE}, // Love Options (inst) — BESTie
+    {0x3759b513, 552, {IDLE_LOVEOPTIONS, IDLE_LOVEOPTIONS}}, // Love Options — BESTie
+    {0x289fa4a8, 552, {IDLE_LOVEOPTIONS, IDLE_LOVEOPTIONS}}, // Love Options (Instrumental) — BESTie
+    {0x001148bc, 552, {IDLE_LOVEOPTIONS, IDLE_LOVEOPTIONS}}, // Love Options (inst) — BESTie
     {0x85f4a363, ABRACADABRA_DANCE}, // Abracadabra — Brown Eyed Girls
     {0x2e794214, ABRACADABRA_DANCE}, // Abracadabra (Instrumental) — Brown Eyed Girls
 };
