@@ -35,6 +35,7 @@ QMK = KM.parents[4]                              # qmk_firmware (keymaps/unicorn
 PREVIEWS = KM / 'previews'
 SITE = 'http://localhost:8770'                   # fan-cam's own site
 PORT = 8765
+HOSTS = {f'localhost:{PORT}', f'127.0.0.1:{PORT}'}  # what this page is called; other websites can't use it
 CHOC = KM.parents[3] / 'keebart/corne_choc_pro/keymaps' / KM.name
 SETTINGS = 8192                                  # bytes at the end of the flash, where a keyboard keeps its settings
 HEAVY = 600_000                                  # previews bigger than this (bytes) are cut to a 5 s clip in the grid
@@ -594,7 +595,7 @@ $('build').onclick = async () => {
 $('prev').onclick = async () => { say('Redrawing all the previews…\nThis takes several minutes. Clicking a picture still works.', '', true); const r = await post('/previews'); say(r.ok ? 'Previews updated' : 'Redrawing the previews failed\n' + r.log, r.ok ? 'ok' : 'bad', true); load(); };
 document.body.classList.toggle('wide', KB.wide > 32); $('mid').hidden = KB.wide < 64;
 if (KB.many) $('megan').textContent = 'These are the big ones. Several can be on, as long as they fit. Each starts by itself when its song plays in Apple Music. If a song has a wide one and a narrow one, the wide one plays.';
-load().then(() => { const s = S.find(s => '#' + s.name === location.hash); if (s && !Z) zoom(s); });
+load().then(() => { const s = S.find(s => '#' + s.name === location.hash); if (s && !Z) zoom(s); }).catch(() => say('The screens didn’t load\nIs the picker still running? Reload the page to try again.', 'bad', true));
 </script></html>'''
 
 
@@ -619,7 +620,17 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def ours(self):
+        """Only this page may ask for anything: any website that's open could send a build otherwise."""
+        origin = self.headers.get('Origin')
+        if self.headers.get('Host') in HOSTS and (origin is None or origin.removeprefix('http://') in HOSTS):
+            return True
+        self.close_connection = True  # what it sent isn't read
+        self.send('{"error": "no"}', code=403)
+
     def do_GET(self):
+        if not self.ours():
+            return
         path, _, query = self.path.partition('?')
         kb = parse_qs(query).get('kb', [''])[0]
         kb = kb if kb in BOARDS else next(iter(BOARDS))
@@ -638,7 +649,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send('{"error": "not found"}', code=404)
 
     def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or b'{}')
+        if not self.ours():
+            return
+        try:
+            body = json.loads(self.rfile.read(max(0, min(int(self.headers.get('Content-Length') or 0), 1_000_000))) or b'{}')
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            self.close_connection = True
+            return self.send('{"ok": false, "log": "That request made no sense.", "error": "bad"}', code=400)
         if self.path.startswith('/live/'):
             return self.live(body)
         lock = busy_one if self.path == '/preview' else busy
@@ -676,7 +695,9 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send(json.dumps({'ok': False, 'log': 'Only one mega screen fits at a time. Switch the others off.'}))
                 if (n := used(b, on)) and n > b.space:
                     return self.send(json.dumps({'ok': False, 'log': too_big(b, n)}))
-                b.rotation.write_text(rotation_text(b, on, body.get('order') or order(b)))
+                new = b.rotation.with_name('.idle_rotation.new')  # swapped in whole, so a stop halfway can't leave half of it
+                new.write_text(rotation_text(b, on, body.get('order') or order(b)))
+                new.replace(b.rotation)
                 return self.send(json.dumps(build(b, body.get('label', ''))))
             if self.path == '/size':
                 n = used(b, body.get('on', {}))
@@ -692,9 +713,13 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == '__main__':
+    try:
+        server = ThreadingHTTPServer(('127.0.0.1', PORT), Handler)
+    except OSError as e:
+        sys.exit(f'Port {PORT} is in use, so the picker is probably running already: http://localhost:{PORT}/' if e.errno in (48, 98) else str(e))
     if '--no-browser' not in sys.argv:
         threading.Timer(0.6, webbrowser.open, [f'http://localhost:{PORT}/']).start()
     for job in (build_live, make_shorts):  # get these ready, so the page is quick
         threading.Thread(target=job, daemon=True).start()
     print(f'Keyboard screens: http://localhost:{PORT}/  (Ctrl-C to stop)')
-    ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()
+    server.serve_forever()
