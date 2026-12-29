@@ -2,9 +2,10 @@
 
 Compiles tools/preview/harness.c with idle_screens.c for this computer (needs `cc`), runs
 it per screen, and writes previews/<NN>_<name>.gif (seated view, 50 ms frames) plus
-previews/index.json. Needs Pillow. tools/screens.py calls this; you can also run it alone:
+previews/index.json. Needs Pillow. The screen picker calls this; you can also run it alone:
     tools/.venv/bin/python tools/preview/render.py            # all screens
     tools/.venv/bin/python tools/preview/render.py IDLE_LAVA  # just one
+    ... render.py --live OUT [cc flags]                        # builds live.c, for the picker's big preview
 """
 import json, os, re, subprocess, sys
 from pathlib import Path
@@ -51,9 +52,9 @@ def two_sided(name):
     return bool(m) and all((base / m[1] / s / 'scene.c').exists() for s in ('left', 'right'))
 
 
-def build_harness(out, *flags):
+def build_harness(out, *flags, main='harness.c'):
     OUT.mkdir(exist_ok=True)
-    subprocess.run(['cc', '-std=c11', '-O2', '-w', '-DIDLE_ALL_SCREENS', *flags, *CHOC_FLAGS, '-I', str(KM), str(KM / 'tools/preview/harness.c'), str(KM / 'idle_screens.c'), *map(str, sorted(KM.glob('screens/*.c'))), '-o', str(out)], check=True)
+    subprocess.run(['cc', '-std=c11', '-O2', '-w', '-DIDLE_ALL_SCREENS', *flags, *CHOC_FLAGS, '-I', str(KM), str(KM / 'tools/preview' / main), str(KM / 'idle_screens.c'), *map(str, sorted(KM.glob('screens/*.c'))), '-o', str(out)], check=True)
 
 
 def to_image(buf):  # right screen: upright (row r, col c) = panel (x = r, y = 31 - c)
@@ -120,4 +121,9 @@ def main(only=None):
 
 
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['--live']:
+        try:
+            sys.exit(build_harness(sys.argv[2], *sys.argv[3:], main='live.c'))
+        except subprocess.CalledProcessError as e:  # cc has said what's wrong
+            sys.exit(e.returncode)
     main(set(sys.argv[1:]) or None)

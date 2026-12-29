@@ -1,7 +1,7 @@
 #pragma once
 // Which right-screen idle screens are in the rotation (the half-hourly change, and typing "kai"),
 // and the order they play in. false = left out of the firmware, so it takes no space.
-// Rewritten by tools/screens.py when you click Build; editing it by hand is fine too.
+// Rewritten by the screen picker when you click Build; editing it by hand is fine too.
 // Keep at least one screen on, and list every screen exactly once in idle_order.
 static const bool idle_screen_on[IDLE_SCREENS] = {
     [IDLE_CHIIKAWA] = false,

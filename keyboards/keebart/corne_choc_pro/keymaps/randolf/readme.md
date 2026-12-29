@@ -5,7 +5,7 @@ The Unicorne keymap on Keebart's Corne Choc Pro: same keys, animations, dances a
 
     qmk compile -kb keebart/corne_choc_pro/standard -km randolf
 
-or pick screens and build in the Unicorne keymap's `tools/screens.py`: the keyboards are at the top of the page.
+or pick screens and build in the [screen picker](https://github.com/RandolfTjandra/screen-picker): the keyboards are at the top of the page.
 
 - `keymap.json`: the keys. A copy of the Unicorne's, so change both.
 - `idle_rotation.h`: which screens are on, and their order. This keyboard's own; the picker writes it.

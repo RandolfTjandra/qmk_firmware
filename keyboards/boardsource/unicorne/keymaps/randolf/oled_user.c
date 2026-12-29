@@ -193,7 +193,7 @@ static uint8_t idle_screen = 0; // the left half decides (idle_order); synced to
 static uint32_t idle_screen_since = 0;
 static uint8_t  card_taps         = 0; // how many times "ran" was typed; sent to the right half
 
-#include <idle_rotation.h> // which screens are in the rotation, and their order (edit there, or with tools/screens.py)
+#include <idle_rotation.h> // which screens are in the rotation, and their order (edit there, or with the screen picker)
 
 #ifndef IDLE_COUNT
 #    define IDLE_COUNT IDLE_SCREENS // more on a keyboard with screens of its own

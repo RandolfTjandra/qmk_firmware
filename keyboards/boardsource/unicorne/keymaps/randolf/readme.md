@@ -256,9 +256,12 @@ adding or changing a screen.
 
 ### Screen picker + build tool
 
-    cd keyboards/boardsource/unicorne/keymaps/randolf
-    python3 -m venv tools/.venv && tools/.venv/bin/pip install pillow   # once
-    tools/.venv/bin/python tools/screens.py
+It's a project of its own: [screen-picker](https://github.com/RandolfTjandra/screen-picker). From its folder:
+
+    ./screen-picker path/to/this/keymap     # later just ./screen-picker
+
+`screen-picker.json` here tells it about the keyboards and the screens' titles. The other tools below need Pillow, once:
+`python3 -m venv tools/.venv && tools/.venv/bin/pip install pillow`
 
 Opens a page (http://localhost:8765) with every idle screen animating, rendered from the
 real firmware code. Click a picture for the full preview: `tools/preview/live.c`
@@ -299,7 +302,7 @@ renders just one screen.
 2. Write `screen_<name>(const idle_in_t *in)` in `idle_screens.c` that fills `cv[]`, and add
    it to the `switch` in `idle_render()`. Use `in->t` (ms since shown) for timing, and draw
    a still frame when `in->rest` is true.
-3. Add it to both lists in `idle_rotation.h` and to `TITLES` in `tools/screens.py`.
+3. Add it to both lists in `idle_rotation.h` and to `titles` in `screen-picker.json`.
 4. Refresh previews, check the GIF, build.
 
 ### Notes for the next Claude session

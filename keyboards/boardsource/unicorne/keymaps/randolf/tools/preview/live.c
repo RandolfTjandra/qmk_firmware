@@ -1,4 +1,4 @@
-// Plays one right-screen idle screen live for tools/screens.py: the real firmware code, driven from the page.
+// Plays one right-screen idle screen live for the screen picker: the real firmware code, driven from the page.
 //   live <screen> <seed>
 // Each line on stdin is  "<frames> <auto wpm> <key> <key> ..."  (keys are IDLE_KEY()s, pressed at the first frame;
 // auto wpm types by itself; -1 = no typing, but never go to rest). It moves on that many 50 ms frames and writes the last one: 512 bytes of picture,
