@@ -60,6 +60,8 @@ uint8_t wide_cv[128][WIDE / 8]; // what they draw on
     }
 
 // ---- Horizon (horizon/), the one it comes with now, and Famyliar (famyliar/): both take a kso_state_t
+void vi_sunset_render(const idle_in_t *in, uint8_t *up); // own_vi.c
+void vi_outline_render(const idle_in_t *in, uint8_t *up);
 void famyliar_render(kso_canvas_t *canvas, const kso_state_t *state);
 
 static uint8_t last_key = 0; // an IDLE_KEY()
@@ -90,6 +92,12 @@ bool own_render(uint8_t screen, const idle_in_t *in, uint8_t *up) {
         case IDLE_HORIZON: preset(kso_preset_render, in, up); return true;
         case IDLE_FAMYLIAR: preset(famyliar_render, in, up); return true;
         case IDLE_KEEBART: keebart_status(in, up); return true;
+        case IDLE_VISUNSET:
+            if (BUILT_IN(IDLE_VISUNSET)) vi_sunset_render(in, up);
+            return true;
+        case IDLE_VIOUTLINE:
+            if (BUILT_IN(IDLE_VIOUTLINE)) vi_outline_render(in, up);
+            return true;
         // the dances
     }
     return false;

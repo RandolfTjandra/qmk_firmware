@@ -10,7 +10,7 @@ or pick screens and build in the Unicorne keymap's `tools/screens.py`: the keybo
 - `keymap.json`: the keys. A copy of the Unicorne's, so change both.
 - `idle_rotation.h`: which screens are on, and their order. This keyboard's own; the picker writes it.
 - `choc_screen.c`: the 64x128 screens. The Unicorne's 32x128 pictures go in the middle.
-- `choc_screens.h`, `own_screens.c`: screens only this keyboard has. `horizon/` and `famyliar/` come from Keebart/display-presets (MIT).
+- `choc_screens.h`, `own_screens.c`: screens only this keyboard has. `horizon/` and `famyliar/` come from Keebart/display-presets (MIT). `own_vi.c` has the VI sunset and the VI outline.
 
 - `dances/`: 64x128 dances, put there by fan-cam's Export. `own_dances.h` says which song starts which, `fan-cam.json` which camera each one is. One with a side for each half (`dances/<name>/left` and `right`) fills both screens while its song plays. Build then makes two files, L and R, like on the Unicorne; the other dances stay on the right screen.
 

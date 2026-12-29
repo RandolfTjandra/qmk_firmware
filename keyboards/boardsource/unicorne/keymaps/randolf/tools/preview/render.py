@@ -14,7 +14,7 @@ KM = Path(__file__).resolve().parents[2]          # the keymap folder
 OUT = KM / 'previews'
 BIN = OUT / '.harness'
 CHOC = KM.parents[3] / 'keebart/corne_choc_pro/keymaps' / KM.name  # a keyboard that shares these screens and has some of its own
-CHOC_FLAGS = ['-DCHOC', '-I', str(CHOC), '-I', str(KM.parents[4] / 'drivers/oled'), '-I', str(KM.parents[4] / 'platforms'), str(CHOC / 'own_screens.c'), str(CHOC / 'own_famyliar.c'), *map(str, sorted(CHOC.glob('dances/*.c'))), '-I', str(CHOC / 'horizon')] if CHOC.is_dir() else []
+CHOC_FLAGS = ['-DCHOC', '-I', str(CHOC), '-I', str(KM.parents[4] / 'drivers/oled'), '-I', str(KM.parents[4] / 'platforms'), str(CHOC / 'own_screens.c'), str(CHOC / 'own_famyliar.c'), str(CHOC / 'own_vi.c'), *map(str, sorted(CHOC.glob('dances/*.c'))), '-I', str(CHOC / 'horizon')] if CHOC.is_dir() else []
 S, ON, OFF, BEZEL = 5, (215, 235, 255), (14, 16, 22), (40, 42, 48)
 # how long to simulate (ms), and when typing stops (so you see the face doze off etc.)
 RUNS = {'IDLE_CHIIKAWA': (20000, 4000), 'IDLE_REACTIVE': (11000, 8500), 'IDLE_PACHINKO': (45000, 45000), 'IDLE_MISSION': (30000, 30000),
@@ -28,7 +28,7 @@ RUNS = {'IDLE_CHIIKAWA': (20000, 4000), 'IDLE_REACTIVE': (11000, 8500), 'IDLE_PA
         'IDLE_CAT': (20000, 12000), 'IDLE_ECG': (22000, 11000), 'IDLE_BOUNCE': (20000, 14000), 'IDLE_RAMEN': (20000, 15000),
         'IDLE_BOOT': (16000, 11000), 'IDLE_ANTFARM': (24000, 21000), 'IDLE_KNITTING': (50000, 44000), 'IDLE_AQUARIUM': (20000, 12000),
         'IDLE_PENDULUM': (34000, 14000), 'IDLE_BALANCED': (24000, 20000), 'IDLE_LIKETHAT': (24000, 20000), 'IDLE_DDD': (24000, 20000),
-        'IDLE_HORIZON': (20000, 15000), 'IDLE_FAMYLIAR': (30000, 14000), 'IDLE_KEEBART': (12000, 9000), 'IDLE_LOVEOPTIONS': (24000, 20000), 'IDLE_ABRACADABRA': (24000, 20000)}
+        'IDLE_HORIZON': (20000, 15000), 'IDLE_FAMYLIAR': (30000, 14000), 'IDLE_KEEBART': (12000, 9000), 'IDLE_VISUNSET': (27000, 27000), 'IDLE_VIOUTLINE': (14300, 14300), 'IDLE_LOVEOPTIONS': (24000, 20000), 'IDLE_ABRACADABRA': (24000, 20000)}
 
 
 def screens():

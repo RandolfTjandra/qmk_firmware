@@ -41,7 +41,7 @@ HOSTS = {f'localhost:{PORT}', f'127.0.0.1:{PORT}'}  # what this page is called; 
 CHOC = KM.parents[3] / 'keebart/corne_choc_pro/keymaps' / KM.name
 SETTINGS = 8192                                  # bytes at the end of the flash, where a keyboard keeps its settings
 HEAVY = 600_000                                  # previews bigger than this (bytes) are cut to a 5 s clip in the grid
-TITLES = {'HORIZON': 'Keebart Horizon', 'FAMYLIAR': 'Famyliar', 'KEEBART': 'Keebart status', 'CHIIKAWA': 'Chiikawa', 'ECHO': 'Echo', 'TRAIN': 'Train sign', 'SYNTH': 'Synthwave', 'NEON': 'Neon sign',
+TITLES = {'HORIZON': 'Keebart Horizon', 'FAMYLIAR': 'Famyliar', 'KEEBART': 'Keebart status', 'VISUNSET': 'VI sunset', 'VIOUTLINE': 'VI outline', 'CHIIKAWA': 'Chiikawa', 'ECHO': 'Echo', 'TRAIN': 'Train sign', 'SYNTH': 'Synthwave', 'NEON': 'Neon sign',
           'RAIN': 'Katakana rain', 'HANKO': 'Hanko', 'REACTIVE': 'Typing-reactive', 'CASSETTE': 'Cassette',
           'DAY': "Chiikawa's day", 'SAKURA': 'Sakura fall', 'LAVA': 'Lava lamp', 'SCOPE': 'Oscilloscope',
           'PACHINKO': 'Pachinko', 'WANTED': 'Six stars', 'MISSION': 'Mission passed', 'DRIVE': 'Sunset drive', 'SKYLINE': 'Neon skyline',
@@ -279,7 +279,7 @@ def build_live(name=None):
     """Compile it if any of the code is newer. Returns the compiler's complaint, or None."""
     with live_build:
         names = [n for n, _ in every()]
-        src = [KM / 'tools/preview/live.c', KM / 'idle_screens.c', *sorted(KM.glob('screens/*.c')), *([CHOC / 'own_screens.c', CHOC / 'own_famyliar.c', *sorted(CHOC.glob('dances/*.c'))] if CHOC.is_dir() else [])]
+        src = [KM / 'tools/preview/live.c', KM / 'idle_screens.c', *sorted(KM.glob('screens/*.c')), *([CHOC / 'own_screens.c', CHOC / 'own_famyliar.c', CHOC / 'own_vi.c', *sorted(CHOC.glob('dances/*.c'))] if CHOC.is_dir() else [])]
         choc = ['-DCHOC', '-I', str(CHOC), '-I', str(CHOC / 'horizon'), '-I', str(QMK / 'drivers/oled'), '-I', str(QMK / 'platforms')] if CHOC.is_dir() else []
         newest = max(p.stat().st_mtime for p in [*src, *KM.glob('*.h'), *KM.glob('screens/**/*.h'), *KM.glob('screens/*/**/*.c'), *CHOC.glob('**/*.[ch]')] if p.name != 'idle_rotation.h')
         if LIVE.exists() and LIVE.stat().st_mtime > newest:
@@ -302,7 +302,7 @@ def build_live(name=None):
 def reacts(name, awake=True):
     """Does this screen's code look at your typing? awake=False: not counting one that only falls asleep when you stop."""
     if name in dict(own_screens()):
-        return name not in own_dances()
+        return name not in own_dances() and name not in ('IDLE_VISUNSET', 'IDLE_VIOUTLINE')
     code = (KM / 'idle_screens.c').read_text()
     fn = re.search(rf'SCREEN\({name}, (\w+)\)', code)
     if not fn:
@@ -410,6 +410,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid #39404b;border-r
 .btns{display:flex;gap:8px;flex-wrap:wrap}.btns button{padding:7px 11px}.btns button[aria-pressed=true]{background:var(--acc);color:#0b1220;border-color:var(--acc)}
 #keys{display:flex;gap:14px;touch-action:manipulation}.half{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;flex:1}
 .half button{padding:0;height:24px;font-size:10px;font-weight:500;border-radius:4px;min-width:0}.half button.hit,.half button:active{background:var(--on);color:#06210f}
+#only{width:auto;margin:0 10px 0 0}#hid{margin:-10px 0 18px}.only .card.shared{display:none}
 #zside .end{margin-top:auto}[hidden]{display:none!important}
 @media(max-width:620px){#zc{height:50vh}#zside{width:100%}}
 .card .ph{display:grid;place-items:center;color:var(--dim);font-size:12px;text-align:center;padding:10px}
@@ -428,7 +429,7 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid #39404b;border-r
 <header><nav aria-label="Keyboard">@TABS@</nav>
 <div id="stat" class="wait" title="How much of the keyboard’s space the firmware would take with these screens on"><div class="line"><span id="count"></span><span id="fulln" role="status"></span></div><div class="bar"><i id="fullb"></i></div></div>
 <div class="group build"><button id="outs" title="Open the folder the firmware files are in">Open outputs</button><input type="text" id="label" aria-label="Firmware file name (optional)" placeholder="file name (optional)"><button class="primary" id="build">Build firmware</button></div></header>
-<div id="toast" popover="manual" role="status"><div id="tt"></div><div id="tb"></div><button id="tx" aria-label="Dismiss">×</button></div><main><div class="tools"><h1>Right screen</h1><button id="shuf" title="Shuffle the play order">Shuffle order</button><button id="reset" title="Back to the original order">Reset order</button><button id="prev" title="Draw all the pictures again from the code">Refresh previews</button></div><section id="mega" hidden><h2>Mega screens</h2><div class="sub" id="megan">These take up most of the keyboard’s space, so only one can be on. Picking one switches the others off. Each starts by itself when its song plays in Apple Music. One for both screens gets a firmware file for each half.</div><div class="cards" id="megas"></div></section>
+<div id="toast" popover="manual" role="status"><div id="tt"></div><div id="tb"></div><button id="tx" aria-label="Dismiss">×</button></div><main><div class="tools"><h1>Right screen</h1><button class="row" id="only" role="switch" aria-checked="false" hidden><span class="t">Only @LABEL@ screens</span><span class="sw"></span></button><button id="shuf" title="Shuffle the play order">Shuffle order</button><button id="reset" title="Back to the original order">Reset order</button><button id="prev" title="Draw all the pictures again from the code">Refresh previews</button></div><div class="sub" id="hid" role="status" hidden></div><section id="mega" hidden><h2>Mega screens</h2><div class="sub" id="megan">These take up most of the keyboard’s space, so only one can be on. Picking one switches the others off. Each starts by itself when its song plays in Apple Music. One for both screens gets a firmware file for each half.</div><div class="cards" id="megas"></div></section>
 <div class="sub">Any number of the screens below can be on. The numbers are the play order, across all sections.<span id="mid" hidden> Most were made for a screen half as wide, so they sit in the middle of this one.</span></div>
 <section class="kind"><h2><span aria-hidden="true">⌨</span> React to your typing <span class="n" id="typedn"></span></h2><div class="sub">Your keys or typing speed change what happens. Click a picture to try it.</div><div class="cards" id="typed"></div></section>
 <section class="kind"><h2><span aria-hidden="true">▶</span> Play by themselves <span class="n" id="gridn"></span></h2><div class="sub">Typing doesn’t change these, except that Chiikawa and Echo fall asleep when you stop.</div><div class="cards" id="grid"></div></section></main>
@@ -445,7 +446,7 @@ const KB = @KB@, DRAFT = 'draft-' + KB.id; // the keyboard this page is about
 let S = [], ORIG = [];
 const $ = id => document.getElementById(id);
 function draw() {
-  $('grid').innerHTML = $('typed').innerHTML = $('megas').innerHTML = ''; $('mega').hidden = !S.some(s => s.mega);
+  $('grid').innerHTML = $('typed').innerHTML = $('megas').innerHTML = ''; 
   S.forEach((s, i) => {
     const c = document.createElement('div');
     s.card = c; face(s);
@@ -458,7 +459,7 @@ function draw() {
   });
   count();
 }
-function face(s) { s.card.className = 'card ' + (s.two ? 'two ' : '') + (s.on ? 'on' : 'off') + (s.mega ? ' mega' : ''); s.card.querySelector('.row')?.setAttribute('aria-checked', s.on); }
+function face(s) { s.card.className = 'card ' + (s.two ? 'two ' : '') + (s.on ? 'on' : 'off') + (s.mega ? ' mega' : '') + (s.own ? '' : ' shared'); s.card.querySelector('.row')?.setAttribute('aria-checked', s.on); }
 function toggle(s) {
   if (s.on && S.filter(x => x.on).length === 1) return say('Keep at least one screen on.', 'bad');
   s.on = !s.on; face(s);
@@ -559,13 +560,24 @@ addEventListener('pagehide', stop); addEventListener('pageshow', e => { if (e.pe
 let SAVED = '';
 const picks = () => JSON.stringify(S.map(s => [s.name, s.on]));
 function keep() { sessionStorage[DRAFT] = JSON.stringify([SAVED, picks()]); }
-function count() { keep(); const n = S.filter(x => x.on).length; $('count').textContent = `${n} of ${S.length} on`; for (const k of ['typed', 'grid']) { const a = S.filter(x => !x.mega && !!x.typed === (k === 'typed')); $(k + 'n').textContent = `${a.filter(x => x.on).length} of ${a.length} on`; } weigh(); }
+function count() { keep(); const n = S.filter(x => x.on).length; $('count').textContent = `${n} of ${S.length} on`; tally(); weigh(); }
+// "Only Corne Choc Pro screens": hides the ones shared with the narrower keyboard. It doesn't switch them off.
+let only = KB.wide > 32 && localStorage.only === '1';
+function tally() {
+  const shown = S.filter(s => !only || s.own), away = S.filter(s => only && !s.own), on = a => a.filter(s => s.on).length;
+  for (const [k, a] of [['typed', shown.filter(s => !s.mega && s.typed)], ['grid', shown.filter(s => !s.mega && !s.typed)]]) { $(k + 'n').textContent = `${on(a)} of ${a.length} on`; $(k).parentElement.hidden = !a.length; }
+  $('mega').hidden = !shown.some(s => s.mega); $('mid').hidden = KB.wide < 64 || only;
+  document.body.classList.toggle('only', only); $('only').hidden = !S.some(s => s.own); $('only').classList.toggle('on', only); $('only').setAttribute('aria-checked', only);
+  $('hid').hidden = !away.length; $('hid').textContent = `${away.length} screens made for the Unicorne are hidden. ${on(away)} of them are still on and will be in the firmware.`;
+}
+$('only').onclick = () => { only = !only; localStorage.only = only ? '1' : ''; tally(); };
 let FULL = null, asked = 0; // how full the keyboard would be: {full: 0.7, why: ''}
 const ons = () => Object.fromEntries(S.map(s => [s.name, s.on]));
 async function weigh() {
   const me = ++asked; FULL = null; $('stat').classList.add('wait'); await sleep(150); if (me !== asked) return; // still switching
   let r = {}; try { r = await (await fetch('/size', {method: 'POST', body: JSON.stringify({kb: KB.id, on: ons()})})).json(); } catch (e) {}
   if (me !== asked) return;
+  if (r.ok === false) { await sleep(1000); return me === asked && weigh(); } // busy with something else (a build, or another page's size): ask again
   FULL = r; $('stat').className = r.why ? 'over' : '';
   if (!r.full) { $('fulln').textContent = 'size unknown'; $('fullb').style.width = 0; return; } // nothing built yet to measure from
   const p = r.why ? Math.max(101, Math.round(r.full * 100)) : Math.min(100, Math.round(r.full * 100));
@@ -611,7 +623,7 @@ $('outs').onclick = async () => { // not with post(): this works during a build 
   if (!r.ok) say('The outputs folder didn’t open\n' + r.log, 'bad', true);
 };
 $('prev').onclick = async () => { say('Redrawing all the previews…\nThis takes several minutes. Clicking a picture still works.', '', true); const r = await post('/previews'); say(r.ok ? 'Previews updated' : 'Redrawing the previews failed\n' + r.log, r.ok ? 'ok' : 'bad', true); load(); };
-document.body.classList.toggle('wide', KB.wide > 32); $('mid').hidden = KB.wide < 64;
+document.body.classList.toggle('wide', KB.wide > 32);
 if (KB.many) $('megan').textContent = 'These are the big ones. Several can be on, as long as they fit. Each starts by itself when its song plays in Apple Music. If a song has a wide one and a narrow one, the wide one plays.';
 load().then(() => { const s = S.find(s => '#' + s.name === location.hash); if (s && !Z) zoom(s); }).catch(() => say('The screens didn’t load\nIs the picker still running? Reload the page to try again.', 'bad', true));
 </script></html>'''
