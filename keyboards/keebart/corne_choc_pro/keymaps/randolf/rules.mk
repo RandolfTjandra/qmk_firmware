@@ -2,6 +2,7 @@
 # This folder has its own idle_rotation.h (which screens are on), found first because it is first in VPATH.
 HERE = keyboards/keebart/corne_choc_pro/keymaps/randolf
 UNICORNE = keyboards/boardsource/unicorne/keymaps/randolf
+FIRMWARE_DIR ?= outputs/corne_choc_pro
 include $(UNICORNE)/rules.mk
 VPATH += $(HERE) $(HERE)/horizon $(UNICORNE) keyboards/boardsource
 SRC += choc_screen.c own_screens.c own_famyliar.c

@@ -5,7 +5,8 @@
 The page shows every idle screen (previews rendered from the real firmware code) with an
 on/off switch. Click a picture for a big preview; that runs the
 real code live, so you can type into it (tools/preview/live.c). Big files show a short clip in the grid. "Shuffle order" mixes up the play order. "Build" writes idle_rotation.h, runs `qmk compile`, and copies the result to
-boardsource_unicorne_randolf_added_<name>.uf2 in the qmk_firmware folder, ready to flash.
+outputs/unicorne/boardsource_unicorne_randolf_added_<name>.uf2 in the qmk_firmware folder, ready to flash (each keyboard has its own folder
+in outputs/). "Open outputs" shows that folder.
 "Refresh previews" re-renders the GIFs after you change idle_screens.c (needs Pillow + cc).
 
 A dance made with fan-cam links to its camera page and its other cameras on the fan-cam site, which has
@@ -32,6 +33,7 @@ from urllib.parse import parse_qs
 
 KM = Path(__file__).resolve().parents[1]        # keymap folder
 QMK = KM.parents[4]                              # qmk_firmware (keymaps/unicorne/boardsource/keyboards/..)
+OUTPUTS = QMK / 'outputs'                         # finished firmware, a folder for each keyboard
 PREVIEWS = KM / 'previews'
 SITE = 'http://localhost:8770'                   # fan-cam's own site
 PORT = 8765
@@ -64,6 +66,7 @@ class Board:
         self.many = mb > 2  # room for more than one mega screen
         self.rotation = folder / 'idle_rotation.h'
         self.name = f'{kb.replace("/", "_")}_{folder.name}'  # what qmk calls its files
+        self.out = OUTPUTS / kb.split('/')[1]  # the same as FIRMWARE_DIR in its rules.mk
         self.elf, self.obj = QMK / f'.build/{self.name}.elf', QMK / f'.build/obj_{self.name}'
 
 
@@ -213,12 +216,18 @@ def build(b, label):
         if (n := flash(QMK / f'.build/{target}.elf')) > b.space:  # the linker doesn't know about the settings at the end
             return {'ok': False, 'log': too_big(b, n)}
         notes += problems
-        made.append((QMK / f'{target}.uf2', QMK / f'{b.name}_added_{safe}{"_" + side[0] if side else ""}.uf2'))
+        made.append((b.out / f'{target}.uf2', b.out / f'{b.name}_added_{safe}{"_" + side[0] if side else ""}.uf2'))
     for new, out in made:  # only once both have worked, so there's never half a pair
         out.write_bytes(new.read_bytes())
         if len(made) > 1:
             new.unlink()  # qmk's own copy, under a name that would only confuse
-    return {'ok': True, 'files': [out.name for _, out in made], 'log': '\n'.join(notes[-20:]) or 'Built without warnings.'}
+    return {'ok': True, 'files': [str(out.relative_to(QMK)) for _, out in made], 'log': '\n'.join(notes[-20:]) or 'Built without warnings.'}
+
+
+def open_outputs():
+    OUTPUTS.mkdir(exist_ok=True)
+    r = subprocess.run(['open' if sys.platform == 'darwin' else 'xdg-open', str(OUTPUTS)], capture_output=True, text=True)
+    return {'ok': r.returncode == 0, 'log': r.stderr}
 
 
 def previews(*names):
@@ -290,8 +299,8 @@ def build_live(name=None):
         LIVE_NAMES.write_text(' '.join(names))
 
 
-def reacts(name):
-    """Does this screen's code look at your typing?"""
+def reacts(name, awake=True):
+    """Does this screen's code look at your typing? awake=False: not counting one that only falls asleep when you stop."""
     if name in dict(own_screens()):
         return name not in own_dances()
     code = (KM / 'idle_screens.c').read_text()
@@ -307,7 +316,7 @@ def reacts(name):
     else:
         folder = KM / 'screens' / fn[1].replace('idle_scene_', '')
         body = ''.join(p.read_text() for p in folder.rglob('scene.c'))
-    return bool(re.search(r'in->(key|nkeys|keys|wpm|idle)\b|\bks_', body))
+    return bool(re.search(r'in->(key|nkeys|keys|wpm' + ('|idle' if awake else '') + r')\b|\bks_', body))
 
 
 def live_start(name):
@@ -366,7 +375,7 @@ def state(b):
         files = json.loads((PREVIEWS / 'index.json').read_text())
     own = dict(own_screens())
     desc, big, dance = dict(screens(b)), megas(), dances()
-    return [{'name': n, 'mega': n in big, 'two': two_sided(n), 'own': n in own, 'dance': dance.get(n), 'title': title(n, desc[n]), 'desc': desc[n], 'on': on.get(n, n not in big), **preview_info(files.get(n))} for n in order(b)]
+    return [{'name': n, 'mega': n in big, 'typed': n not in big and reacts(n, awake=False), 'two': two_sided(n), 'own': n in own, 'dance': dance.get(n), 'title': title(n, desc[n]), 'desc': desc[n], 'on': on.get(n, n not in big), **preview_info(files.get(n))} for n in order(b)]
 
 
 PAGE = r'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -375,16 +384,19 @@ PAGE = r'''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="view
 :root{--bg:#111316;--panel:#1b1e23;--fg:#e4e6ea;--dim:#8b9099;--on:#5fd38d;--off:#e0606a;--acc:#8ab4ff;--gold:#e9b949}
 *{box-sizing:border-box}body{background:var(--bg);color:var(--fg);font:14px/1.4 -apple-system,system-ui,sans-serif;margin:0}
 header{position:sticky;top:0;z-index:2;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(6px);
- border-bottom:1px solid #2a2e35;padding:14px 22px;display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+ border-bottom:1px solid #2a2e35;padding:12px 22px;display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}
 nav{display:flex;gap:3px;padding:3px;border-radius:9px;background:var(--panel)}nav a{padding:6px 13px;border-radius:7px;color:var(--dim);text-decoration:none;font-weight:600}nav a:hover{color:var(--fg)}nav a[aria-current]{background:#39404b;color:var(--fg)}
-h1{font-size:17px;margin:0 12px 0 0}.count{color:var(--dim)}.sp{flex:1}
+h1{font-size:17px;margin:0 auto 0 0}.group{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.build{margin-left:auto}.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:20px}
 input[type=text]{background:var(--panel);color:var(--fg);border:1px solid #333944;border-radius:7px;padding:7px 10px;width:170px}
 button{background:var(--panel);color:var(--fg);border:1px solid #39404b;border-radius:7px;padding:7px 14px;font-weight:600;cursor:pointer}
 button.primary{background:var(--acc);color:#0b1220;border-color:var(--acc)}button:disabled{opacity:.5;cursor:wait}
 main{padding:22px}.cards{display:flex;flex-wrap:wrap;gap:20px}
-#full{display:inline-flex;align-items:center;gap:8px;color:var(--dim);font-size:13px;white-space:nowrap}#full[hidden]{display:none}#full .bar{width:90px;height:6px;border-radius:3px;background:#ffffff1c;overflow:hidden}#full i{display:block;height:100%;background:var(--on);transition:width .2s}#full.over{color:var(--off)}#full.over i{background:var(--off)}
+/* always takes the same room, so nothing moves when the size comes in */
+#stat{width:250px;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}#stat .line{display:flex;justify-content:space-between;gap:12px}#fulln{color:var(--dim);transition:opacity .2s}
+#stat .bar{height:5px;border-radius:3px;background:#ffffff1c;overflow:hidden;margin-top:5px}#fullb{display:block;height:100%;width:0;background:var(--on);transition:width .2s,opacity .2s}
+#stat.wait #fulln,#stat.wait #fullb{opacity:.5}#stat.over #fulln{color:var(--off)}#stat.over #fullb{background:var(--off)}
 #mega{border:1px solid #6b5520;background:linear-gradient(#e9b94912,#e9b94905);border-radius:14px;padding:16px 18px 18px;margin:0 0 26px;width:fit-content;max-width:100%}
-h2{font-size:15px;margin:0}#mega h2{color:var(--gold)}.sub{color:var(--dim);font-size:13px;margin:2px 0 14px}
+h2{font-size:15px;margin:0}.kind{border-top:1px solid #2a2e35;padding-top:20px;margin-bottom:34px}.kind h2 .n{font-weight:400;font-size:13px;margin-left:4px}#mega h2{color:var(--gold)}.sub{color:var(--dim);font-size:13px;margin:2px 0 14px}
 .mega .pic{box-shadow:0 0 0 2px #8a6d28}.mega.on .pic{box-shadow:0 0 0 3px var(--gold),0 0 22px #e9b94955}.mega.on .sw{background:var(--gold)}#zoom.mega{border-color:var(--gold)}#zoom.mega #zc{border-color:#a9842f}
 .card{width:152px;user-select:none}.card .pic{position:relative;display:block;width:152px;padding:0;border:0;border-radius:8px;background:#0d0f12;cursor:zoom-in}
 .card img,.card .ph{display:block;width:152px;height:600px;object-fit:contain;border-radius:8px;background:#0d0f12}
@@ -413,12 +425,13 @@ dialog{background:var(--panel);color:var(--fg);border:1px solid #39404b;border-r
 #tx{position:absolute;top:8px;right:8px;padding:2px 9px;border:0;background:none;font-size:18px;line-height:1.3}
 .ok{color:var(--on)}.bad{color:var(--off)}
 </style>
-<header><nav aria-label="Keyboard">@TABS@</nav><h1>Right screen</h1><span class="count" id="count"></span><span id="full" title="How much of the keyboard’s space the firmware would take with these screens on" hidden><span class="bar"><i id="fullb"></i></span><span id="fulln" role="status"></span></span><span class="sp"></span>
-<input type="text" id="label" placeholder="file name (optional)">
-<button id="shuf" title="Shuffle the play order">Shuffle order</button><button id="reset" title="Back to the original order">Reset order</button>
-<button id="prev">Refresh previews</button><button class="primary" id="build">Build firmware</button></header>
-<div id="toast" popover="manual" role="status"><div id="tt"></div><div id="tb"></div><button id="tx" aria-label="Dismiss">×</button></div><main><section id="mega" hidden><h2>Mega screens</h2><div class="sub" id="megan">These take up most of the keyboard’s space, so only one can be on. Picking one switches the others off. Each starts by itself when its song plays in Apple Music. One for both screens gets a firmware file for each half.</div><div class="cards" id="megas"></div></section>
-<h2>Screens</h2><div class="sub">Any number of these can be on.<span id="mid" hidden> Most were made for a screen half as wide, so they sit in the middle of this one.</span></div><div class="cards" id="grid"></div></main>
+<header><nav aria-label="Keyboard">@TABS@</nav>
+<div id="stat" class="wait" title="How much of the keyboard’s space the firmware would take with these screens on"><div class="line"><span id="count"></span><span id="fulln" role="status"></span></div><div class="bar"><i id="fullb"></i></div></div>
+<div class="group build"><button id="outs" title="Open the folder the firmware files are in">Open outputs</button><input type="text" id="label" aria-label="Firmware file name (optional)" placeholder="file name (optional)"><button class="primary" id="build">Build firmware</button></div></header>
+<div id="toast" popover="manual" role="status"><div id="tt"></div><div id="tb"></div><button id="tx" aria-label="Dismiss">×</button></div><main><div class="tools"><h1>Right screen</h1><button id="shuf" title="Shuffle the play order">Shuffle order</button><button id="reset" title="Back to the original order">Reset order</button><button id="prev" title="Draw all the pictures again from the code">Refresh previews</button></div><section id="mega" hidden><h2>Mega screens</h2><div class="sub" id="megan">These take up most of the keyboard’s space, so only one can be on. Picking one switches the others off. Each starts by itself when its song plays in Apple Music. One for both screens gets a firmware file for each half.</div><div class="cards" id="megas"></div></section>
+<div class="sub">Any number of the screens below can be on. The numbers are the play order, across all sections.<span id="mid" hidden> Most were made for a screen half as wide, so they sit in the middle of this one.</span></div>
+<section class="kind"><h2><span aria-hidden="true">⌨</span> React to your typing <span class="n" id="typedn"></span></h2><div class="sub">Your keys or typing speed change what happens. Click a picture to try it.</div><div class="cards" id="typed"></div></section>
+<section class="kind"><h2><span aria-hidden="true">▶</span> Play by themselves <span class="n" id="gridn"></span></h2><div class="sub">Typing doesn’t change these, except that Chiikawa and Echo fall asleep when you stop.</div><div class="cards" id="grid"></div></section></main>
 <dialog id="zoom" aria-labelledby="zt"><div id="zin"><canvas id="zc" width="192" height="768" tabindex="0" aria-label="Live preview; type to send it keys"></canvas><div id="zside">
 <div id="zsww"><button class="row" id="zsw" role="switch"><span class="t" id="zt"></span><span class="sw"></span></button></div><div id="zd"></div><div id="zdance" hidden></div>
 <div id="zstat"></div>
@@ -432,7 +445,7 @@ const KB = @KB@, DRAFT = 'draft-' + KB.id; // the keyboard this page is about
 let S = [], ORIG = [];
 const $ = id => document.getElementById(id);
 function draw() {
-  $('grid').innerHTML = $('megas').innerHTML = ''; $('mega').hidden = !S.some(s => s.mega);
+  $('grid').innerHTML = $('typed').innerHTML = $('megas').innerHTML = ''; $('mega').hidden = !S.some(s => s.mega);
   S.forEach((s, i) => {
     const c = document.createElement('div');
     s.card = c; face(s);
@@ -441,7 +454,7 @@ function draw() {
       `<button class="row" role="switch" aria-checked="${s.on}"><span class="t"><span class="n">${i + 1}.</span> ${s.title}</span><span class="sw"></span></button><div class="d">${s.two ? 'Both screens while its song plays. ' : ''}${s.desc}</div>`;
     c.querySelector('.pic').onclick = () => zoom(s);
     c.querySelector('.row').onclick = () => toggle(s);
-    $(s.mega ? 'megas' : 'grid').appendChild(c);
+    $(s.mega ? 'megas' : s.typed ? 'typed' : 'grid').appendChild(c);
   });
   count();
 }
@@ -546,16 +559,17 @@ addEventListener('pagehide', stop); addEventListener('pageshow', e => { if (e.pe
 let SAVED = '';
 const picks = () => JSON.stringify(S.map(s => [s.name, s.on]));
 function keep() { sessionStorage[DRAFT] = JSON.stringify([SAVED, picks()]); }
-function count() { keep(); const n = S.filter(x => x.on).length; $('count').textContent = `${n} of ${S.length} in the rotation`; weigh(); }
+function count() { keep(); const n = S.filter(x => x.on).length; $('count').textContent = `${n} of ${S.length} on`; for (const k of ['typed', 'grid']) { const a = S.filter(x => !x.mega && !!x.typed === (k === 'typed')); $(k + 'n').textContent = `${a.filter(x => x.on).length} of ${a.length} on`; } weigh(); }
 let FULL = null, asked = 0; // how full the keyboard would be: {full: 0.7, why: ''}
 const ons = () => Object.fromEntries(S.map(s => [s.name, s.on]));
 async function weigh() {
-  const me = ++asked; FULL = null; await sleep(150); if (me !== asked) return; // still switching
+  const me = ++asked; FULL = null; $('stat').classList.add('wait'); await sleep(150); if (me !== asked) return; // still switching
   let r = {}; try { r = await (await fetch('/size', {method: 'POST', body: JSON.stringify({kb: KB.id, on: ons()})})).json(); } catch (e) {}
   if (me !== asked) return;
-  FULL = r; $('full').hidden = !r.full; if (!r.full) return;
+  FULL = r; $('stat').className = r.why ? 'over' : '';
+  if (!r.full) { $('fulln').textContent = 'size unknown'; $('fullb').style.width = 0; return; } // nothing built yet to measure from
   const p = r.why ? Math.max(101, Math.round(r.full * 100)) : Math.min(100, Math.round(r.full * 100));
-  $('full').className = r.why ? 'over' : ''; $('fulln').textContent = `about ${p}% full`; $('fullb').style.width = Math.min(p, 100) + '%';
+  $('fulln').textContent = `about ${p}% full`; $('fullb').style.width = Math.min(p, 100) + '%';
 }
 let tick = 0;
 function say(t, cls, stay) { // a toast: first line is the title; it goes away by itself unless it should stay
@@ -591,6 +605,10 @@ $('build').onclick = async () => {
   const r = await post('/build', {on: ons(), order: S.map(s => s.name), label: $('label').value});
   if (r.ok) { SAVED = picks(); keep(); }
   say(r.ok ? (r.files.length > 1 ? `Firmware built: one file for each half\nLeft half:\n${r.files[0]}\n\nRight half:\n${r.files[1]}\n\nFlash each half with its own file (${KB.flash}), and keep the USB cable in the left half.` : `Firmware built\n${r.files[0]}\n\nFlash it to both halves (${KB.flash}).`) + `\n\n${r.log}` : 'Build failed\n' + r.log, r.ok ? 'ok' : 'bad', true);
+};
+$('outs').onclick = async () => { // not with post(): this works during a build too
+  let r; try { r = await (await fetch('/outputs', {method: 'POST', body: '{}'})).json(); } catch (e) { r = {ok: false, log: 'Lost touch with the server. Is it still running?'}; }
+  if (!r.ok) say('The outputs folder didn’t open\n' + r.log, 'bad', true);
 };
 $('prev').onclick = async () => { say('Redrawing all the previews…\nThis takes several minutes. Clicking a picture still works.', '', true); const r = await post('/previews'); say(r.ok ? 'Previews updated' : 'Redrawing the previews failed\n' + r.log, r.ok ? 'ok' : 'bad', true); load(); };
 document.body.classList.toggle('wide', KB.wide > 32); $('mid').hidden = KB.wide < 64;
@@ -660,6 +678,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send('{"ok": false, "log": "That request made no sense.", "error": "bad"}', code=400)
         if self.path.startswith('/live/'):
             return self.live(body)
+        if self.path == '/outputs':  # doesn't wait for a build
+            try:
+                return self.send(json.dumps(open_outputs()))
+            except OSError as e:
+                return self.send(json.dumps({'ok': False, 'log': str(e)}))
         lock = busy_one if self.path == '/preview' else busy
         if not lock.acquire(blocking=False):
             return self.send(json.dumps({'ok': False, 'log': 'Already working on something; try again in a moment.'}))

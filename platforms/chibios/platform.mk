@@ -508,4 +508,5 @@ DEBUG = gdb
 EXTRALIBDIRS = $(RULESPATH)/ld
 
 bin: $(BUILD_DIR)/$(TARGET).bin sizeafter
-	$(COPY) $(BUILD_DIR)/$(TARGET).bin $(TARGET).bin;
+	mkdir -p $(FIRMWARE_DIR)
+	$(COPY) $(BUILD_DIR)/$(TARGET).bin $(FIRMWARE_DIR)/$(TARGET).bin;

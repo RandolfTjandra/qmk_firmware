@@ -133,6 +133,9 @@ SED = sed
 REMOVE = rm -f
 REMOVEDIR = rmdir
 COPY = cp
+
+# Where finished firmware goes: a folder for each keyboard. A keymap's rules.mk can give it a shorter name.
+FIRMWARE_DIR ?= outputs/$(KEYBOARD_FILESAFE)
 WINSHELL = cmd
 SECHO = $(SILENT) || echo
 MD5SUM ?= md5sum
@@ -181,8 +184,9 @@ elf: $(BUILD_DIR)/$(TARGET).elf
 hex: $(BUILD_DIR)/$(TARGET).hex
 uf2: $(BUILD_DIR)/$(TARGET).uf2
 cpfirmware_qmk: $(FIRMWARE_FORMAT)
-	$(SILENT) || printf "Copying $(TARGET).$(FIRMWARE_FORMAT) to qmk_firmware folder" | $(AWK_CMD)
-	$(COPY) $(BUILD_DIR)/$(TARGET).$(FIRMWARE_FORMAT) $(TARGET).$(FIRMWARE_FORMAT) && $(PRINT_OK)
+	$(SILENT) || printf "Copying $(TARGET).$(FIRMWARE_FORMAT) to $(FIRMWARE_DIR)" | $(AWK_CMD)
+	mkdir -p $(FIRMWARE_DIR)
+	$(COPY) $(BUILD_DIR)/$(TARGET).$(FIRMWARE_FORMAT) $(FIRMWARE_DIR)/$(TARGET).$(FIRMWARE_FORMAT) && $(PRINT_OK)
 eep: $(BUILD_DIR)/$(TARGET).eep
 lss: $(BUILD_DIR)/$(TARGET).lss
 sym: $(BUILD_DIR)/$(TARGET).sym

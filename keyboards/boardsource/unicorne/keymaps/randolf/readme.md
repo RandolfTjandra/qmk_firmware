@@ -262,10 +262,11 @@ adding or changing a screen.
 
 Opens a page (http://localhost:8765) with every idle screen animating, rendered from the
 real firmware code. Click a picture for the full preview: `tools/preview/live.c`
-runs the real code live, so you can type into it, pause, step and skip ahead (big files show a 5 s clip in the grid). Click the switch under it to turn the screen on or off. **Shuffle order** mixes up the play order (the card
+runs the real code live, so you can type into it, pause, step and skip ahead (big files show a 5 s clip in the grid). Click the switch under it to turn the screen on or off. Screens that react to your typing are in a section of their own, sorted by what their code reads. **Shuffle order** mixes up the play order (the card
 numbers are the play order) and **Reset order** puts it back. Type a name, click **Build
 firmware**: it writes `idle_rotation.h`, runs `qmk compile`, and saves
-`boardsource_unicorne_randolf_added_<name>.uf2` in the qmk_firmware folder. **Refresh
+`outputs/unicorne/boardsource_unicorne_randolf_added_<name>.uf2` in the qmk_firmware folder.
+**Open outputs** opens the `outputs` folder, which has a folder for each keyboard. **Refresh
 previews** re-renders the GIFs after you change `idle_screens.c`. To re-render one preview by hand, pass the full
 enum name: `tools/.venv/bin/python tools/preview/render.py IDLE_DRIVE`.
 
@@ -330,6 +331,7 @@ Glitch effect (`glitch.c` / `glitch.h`), used by both screens:
 
 ### Firmware files
 
-`qmk compile` writes `boardsource_unicorne_randolf.uf2` to the repo root,
+`qmk compile` writes `boardsource_unicorne_randolf.uf2` to `outputs/unicorne/` in the repo
+(`FIRMWARE_DIR` in `rules.mk`; keyboards that don't set it get `outputs/<keyboard>/`),
 overwriting the last one. Rename each build you flash to
 `boardsource_unicorne_randolf_added_<change>.uf2` so you can roll back.

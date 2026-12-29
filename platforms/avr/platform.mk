@@ -120,7 +120,7 @@ check-size:
 	if [ $(MAX_SIZE) -gt 0 ] && [ $(CURRENT_SIZE) -gt 0 ]; then \
 		$(SILENT) || printf "$(MSG_CHECK_FILESIZE)" | $(AWK_CMD); \
 		if [ $(CURRENT_SIZE) -gt $(MAX_SIZE) ]; then \
-			$(REMOVE) $(TARGET).$(FIRMWARE_FORMAT); \
+			$(REMOVE) $(FIRMWARE_DIR)/$(TARGET).$(FIRMWARE_FORMAT); \
 			$(REMOVE) $(BUILD_DIR)/$(TARGET).{hex,bin,uf2}; \
 		    printf "\n * $(MSG_FILE_TOO_BIG)"; $(PRINT_ERROR_PLAIN); \
 		else \
@@ -140,7 +140,8 @@ ifeq ($(BOOTLOADER),lufa-ms)
 else
 	$(OBJCOPY) -Iihex -Obinary $(BUILD_DIR)/$(TARGET).hex $(BUILD_DIR)/$(TARGET).bin
 endif
-	$(COPY) $(BUILD_DIR)/$(TARGET).bin $(TARGET).bin;
+	mkdir -p $(FIRMWARE_DIR)
+	$(COPY) $(BUILD_DIR)/$(TARGET).bin $(FIRMWARE_DIR)/$(TARGET).bin;
 
 # copy bin to FLASH.bin
 flashbin: bin
@@ -220,4 +221,4 @@ production: $(BUILD_DIR)/$(TARGET).hex bootloader cpfirmware
 	@cat $(BUILD_DIR)/$(TARGET).hex | awk '/^:00000001FF/ == 0' > $(TARGET)_production.hex
 	@cat $(TARGET)_bootloader.hex >> $(TARGET)_production.hex
 	echo "File sizes:"
-	$(SIZE) $(TARGET).hex $(TARGET)_bootloader.hex $(TARGET)_production.hex
+	$(SIZE) $(FIRMWARE_DIR)/$(TARGET).hex $(TARGET)_bootloader.hex $(TARGET)_production.hex

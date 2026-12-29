@@ -1,3 +1,5 @@
+# Where the finished firmware goes (tools/screens.py puts its files there too).
+FIRMWARE_DIR ?= outputs/unicorne
 WPM_ENABLE = yes
 RAW_ENABLE = yes   # now playing: messages from qmk-now-playing on the Mac (now_playing.c)
 SRC += glitch.c idle_screens.c kai_boot.c layer_anim.c mod_icons.c now_playing.c oled_user.c wpm_graph.c
