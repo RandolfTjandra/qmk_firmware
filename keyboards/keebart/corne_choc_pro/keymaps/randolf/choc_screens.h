@@ -8,12 +8,13 @@ enum {
     IDLE_KEEBART, // Keebart's older one: time since start-up, typing speed, the right hand's share of the keys
     IDLE_VISUNSET, // a beach at sunset, seen through a giant VI; night falls, the letters light up, and the sun comes up again
     IDLE_VIOUTLINE, // a pen traces a giant VI round its corners up close, then the camera pulls back as the rest draws in
+    IDLE_WIDEWANNABE, // WANNABE · Split keyboard, made with fan-cam
     CHOC_SCREENS
 };
 #define IDLE_COUNT CHOC_SCREENS
 
 // The 64x128 dances among them: 1 to 3 MB each.
-#define OWN_MEGA(X)
+#define OWN_MEGA(X) X(IDLE_WIDEWANNABE)
 
 #define WIDE 64
 #define WIDE_BUF_SIZE (WIDE * 128 / 8) // upright: 16 rows of 64 bytes, each byte 8 dots down

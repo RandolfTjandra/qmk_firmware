@@ -7,8 +7,11 @@
 #define OWN_DANCES
 
 // The ones with a side for each half (dances/<name>/left and right).
-#define OWN_TWO(X)
+#define OWN_TWO(X) X(IDLE_WIDEWANNABE)
 
 static const song_dance_t own_dances[] = {
+    {0xeeb45841, 1319, {IDLE_WIDEWANNABE, IDLE_WIDEWANNABE}}, // WANNABE — ITZY
+    {0xda91fa70, 1319, {IDLE_WIDEWANNABE, IDLE_WIDEWANNABE}}, // WANNABE (English Version) — ITZY
+    {0x9e5a515a, 1319, {IDLE_WIDEWANNABE, IDLE_WIDEWANNABE}}, // WANNABE (Inst.) — ITZY
     {0, 0, {0, 0}}, // no song (the list can't be empty)
 };

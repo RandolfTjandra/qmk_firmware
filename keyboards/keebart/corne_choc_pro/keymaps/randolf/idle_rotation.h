@@ -70,6 +70,7 @@ static const bool idle_screen_on[IDLE_COUNT] = {
     [IDLE_KEEBART] = false,
     [IDLE_VISUNSET] = true,
     [IDLE_VIOUTLINE] = true,
+    [IDLE_WIDEWANNABE] = false,
 };
 
 // Play order; after boot the keyboard starts on the first one that's switched on.
@@ -139,5 +140,6 @@ static const uint8_t idle_order[] = {
     IDLE_ITZYCAKEDANCEPRACTICEK,
     IDLE_VISUNSET,
     IDLE_VIOUTLINE,
+    IDLE_WIDEWANNABE,
 };
 _Static_assert(sizeof(idle_order) == IDLE_COUNT, "idle_order must list every screen once");

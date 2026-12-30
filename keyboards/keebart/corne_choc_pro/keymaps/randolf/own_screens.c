@@ -98,6 +98,7 @@ bool own_render(uint8_t screen, const idle_in_t *in, uint8_t *up) {
         case IDLE_VIOUTLINE:
             if (BUILT_IN(IDLE_VIOUTLINE)) vi_outline_render(in, up);
             return true;
+        DANCE(IDLE_WIDEWANNABE, wide_scene_wannabe);
         // the dances
     }
     return false;
