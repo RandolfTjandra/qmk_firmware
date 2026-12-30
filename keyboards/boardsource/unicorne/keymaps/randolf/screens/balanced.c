@@ -1,4 +1,4 @@
-// WANNABE. Made with fan-cam (wannabe/split/32_128).
+// WANNABE. Made with fan-cam (wannabe/split/32_128_shaded).
 #include "kit.h"
 #ifdef DANCE_SIDE_LEFT // each half has its own (rules.mk)
 #    include "balanced/left/scene.c"
