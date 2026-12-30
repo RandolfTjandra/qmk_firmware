@@ -177,23 +177,27 @@ static void render_master(void) {
 }
 
 // Right screen: one of the idle screens (idle_screens.c), swapping (through a streak dissolve)
-// to the ID card when you type "ran". The idle screen changes every half hour, or on "kai".
+// to the ID card when you type "ran". The idle screen changes every so often (idle_rotation.h), or on "kai".
 #define RIGHT_ALT ((const uint8_t *)randolf_idcard)
 
 #ifndef SWAP_ALT_MS
 #    define SWAP_ALT_MS 8000, 15000 // time on the ID card before it goes back by itself (min, max)
 #endif
-#ifndef IDLE_SCREEN_MS
-#    define IDLE_SCREEN_MS (30UL * 60 * 1000) // next idle screen every half hour of uptime
-#endif
 
 static uint8_t idle_screen = 0; // the left half decides (idle_order); synced to the right half
 
-// ---- left half: the half-hour timer, "kai" and "ran" ----
+// ---- left half: the timed change, "kai" and "ran" ----
 static uint32_t idle_screen_since = 0;
 static uint8_t  card_taps         = 0; // how many times "ran" was typed; sent to the right half
 
 #include <idle_rotation.h> // which screens are in the rotation, and their order (edit there, or with the screen picker)
+
+#ifndef IDLE_SCREEN_SECONDS
+#    define IDLE_SCREEN_SECONDS 1800
+#endif
+#ifndef IDLE_SCREEN_MS
+#    define IDLE_SCREEN_MS (IDLE_SCREEN_SECONDS * 1000UL) // time until the next idle screen; 0 = only on "kai"
+#endif
 
 #ifndef IDLE_COUNT
 #    define IDLE_COUNT IDLE_SCREENS // more on a keyboard with screens of its own
@@ -253,6 +257,14 @@ static uint8_t dance_now(uint32_t now, int32_t *ms) {
     if (!d || dance_skipped) return IDLE_SCREENS;
     *ms = (int32_t)song_ms - d->first_ms;
     return dance_screen(d);
+}
+
+static bool is_dance(uint8_t screen) {
+#define OR_IT(id) || screen == id
+#ifndef OWN_MEGA
+#    define OWN_MEGA(X)
+#endif
+    return false IDLE_MEGA(OR_IT) OWN_MEGA(OR_IT);
 }
 
 static void next_idle_screen(void) {
@@ -333,11 +345,14 @@ static volatile bool     dance_on   = false; // right half: the dance is followi
 static volatile uint32_t dance_zero = 0;     // when the dance was at its first frame, on this half's clock
 static volatile bool     dance_still = false; // right half: the music is paused...
 static volatile int32_t  dance_at    = 0;     // ...this far into the dance
+static volatile bool     dance_done  = false; // right half: the dance on it has played to its end at least once, without its song
+static uint8_t           shown_screen;        // right half: what's on it
 
 // What the left half sends: the screen, the "ran" count, whether a dance is on (2 = paused), how far in it is (ms, 4 bytes), and the keys.
 enum { MSG_SCREEN, MSG_TAPS, MSG_DANCE, MSG_MS, MSG_NKEYS = MSG_MS + 4, MSG_KEYS };
 _Static_assert(MSG_KEYS + sizeof(key_q) <= RPC_M2S_BUFFER_SIZE, "the message to the right half is too long");
 
+// What the right half answers, if asked (1 byte): has the dance played through?
 static void idle_screen_rpc(uint8_t in_len, const void *in, uint8_t out_len, void *out) {
     static bool first = true;
     const uint8_t *msg = in;
@@ -353,6 +368,7 @@ static void idle_screen_rpc(uint8_t in_len, const void *in, uint8_t out_len, voi
     dance_on    = msg[MSG_DANCE];
     dance_still = msg[MSG_DANCE] == 2;
     idle_screen = msg[MSG_SCREEN] % IDLE_COUNT;
+    if (out_len) *(uint8_t *)out = dance_done && !dance_on && shown_screen == idle_screen;
     card_req    = msg[MSG_TAPS];
     for (uint8_t i = 0; i < msg[MSG_NKEYS] && MSG_KEYS + i < in_len; i++)
         if (key_rx_n < sizeof(key_rx)) key_rx[key_rx_n++] = msg[MSG_KEYS + i];
@@ -370,18 +386,23 @@ void housekeeping_task_user(void) {
     if (!is_keyboard_master()) return;
     static uint32_t last_sync = 0;
     static uint8_t  synced = 0xFF, synced_taps = 0;
-    if (timer_elapsed32(idle_screen_since) >= IDLE_SCREEN_MS) next_idle_screen();
+    // Not while nobody's typing: a change would wake the screen. It then comes with the first key.
+    bool due = IDLE_SCREEN_MS && timer_elapsed32(idle_screen_since) >= IDLE_SCREEN_MS && last_input_activity_elapsed() < GLITCH_IDLE_MS;
     static uint8_t synced_dance = 0;
     int32_t     ms    = 0;
     uint8_t     on    = dance_now(timer_read32(), &ms);
     uint8_t     dance = on == IDLE_SCREENS ? 0 : dance_held ? 2 : 1;
+    bool        wait  = due && !dance && is_dance(idle_screen); // it may finish first: ask the right half whether it has
+    if (due && !wait) next_idle_screen();
     uint8_t     show  = dance ? on : idle_screen;
     // send when something changes, and every few seconds anyway (in case the right half restarted, and to keep a dance in time)
-    if (show != synced || dance != synced_dance || card_taps != synced_taps || key_qn || timer_elapsed32(last_sync) > (dance ? 500 : 3000)) {
+    if (show != synced || dance != synced_dance || card_taps != synced_taps || key_qn || timer_elapsed32(last_sync) > (dance || wait ? 500 : 3000)) {
         uint8_t msg[MSG_KEYS + sizeof(key_q)] = {[MSG_SCREEN] = show, [MSG_TAPS] = card_taps, [MSG_DANCE] = dance, [MSG_NKEYS] = key_qn};
         memcpy(msg + MSG_MS, &ms, 4);
         memcpy(msg + MSG_KEYS, key_q, key_qn); // the keys pressed since the last send
-        if (transaction_rpc_send(RPC_ID_USER_IDLE_SCREEN, MSG_KEYS + key_qn, msg)) synced = show, synced_dance = dance, synced_taps = card_taps, key_qn = 0;
+        uint8_t done = 0;
+        if (transaction_rpc_exec(RPC_ID_USER_IDLE_SCREEN, MSG_KEYS + key_qn, msg, wait ? 1 : 0, &done)) synced = show, synced_dance = dance, synced_taps = card_taps, key_qn = 0;
+        if (wait && done) next_idle_screen();
         last_sync = timer_read32();
     }
 }
@@ -392,7 +413,7 @@ static void render_secondary(void) {
     static uint8_t  frame[GLITCH_BUF_SIZE]; // the idle screen's current frame
     static uint8_t  snap[GLITCH_BUF_SIZE];  // frozen copy of what a transition is leaving
     static bool     on_card = false, ready = false, card_from_win = false;
-    static uint8_t  shown_screen;
+    static bool     was_playing = false;
     static uint32_t next_swap, screen_start, last_key;
     uint32_t        now = timer_read32();
 
@@ -429,7 +450,7 @@ static void render_secondary(void) {
 
     bool active = !in.rest;
     if (!glitch_active()) {
-        if (idle_screen != shown_screen) { // next idle screen (half-hourly, or "kai"): glitch into it
+        if (idle_screen != shown_screen) { // next idle screen (it was time, or "kai"): glitch into it
             memcpy(snap, on_card ? RIGHT_ALT : frame, GLITCH_BUF_SIZE);
             shown_screen = idle_screen;
             on_card = card_from_win = false;
@@ -465,6 +486,11 @@ static void render_secondary(void) {
                 next_swap = now + SWAP_TRANSITION_MS + glitch_random(SWAP_ALT_MS);
             }
         }
+    }
+    if (!in.t || dance) dance_done = was_playing = false; // from the top, or with its song
+    else {
+        if (was_playing && !idle_playing) dance_done = true;
+        was_playing = idle_playing;
     }
     const uint8_t *src = on_card ? RIGHT_ALT : frame;
     glitch_render(buf, src, now, active && !own && !(dance && dance_still)); // paused: stand still

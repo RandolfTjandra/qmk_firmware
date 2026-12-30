@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// Right-screen idle screens. The right screen rotates through these (every half hour, or when
+// Right-screen idle screens. The right screen rotates through these (every so often: idle_rotation.h, or when
 // you type "kai"); the glitch effect and the ID-card swap run on top of whichever is shown.
 // Pure C (no QMK headers) so it can also be compiled on a desktop for previews.
 

@@ -17,7 +17,7 @@ two = any((KM / 'screens' / own[n] / 'left/scene.c').exists() for n in on if n i
 with tempfile.TemporaryDirectory() as t:
     t = Path(t)
     (t / 'vars.c').write_text(VARS)
-    cc = ['cc', '-std=gnu11', '-O2', '-w', '-DNP_DESKTOP', '-DQMK_KEYBOARD_H="qmk_stub.h"', '-I', str(STUB / 'qmk'), '-I', str(STUB), '-I', str(KM), '-I', str(KM.parents[2]), '-I', str(KM.parents[3])]
+    cc = ['cc', '-std=gnu11', '-O2', '-w', '-DNP_DESKTOP', '-DIDLE_SCREEN_MS=0', '-DQMK_KEYBOARD_H="qmk_stub.h"', '-I', str(STUB / 'qmk'), '-I', str(STUB), '-I', str(KM), '-I', str(KM.parents[2]), '-I', str(KM.parents[3])]
     code = [*(KM / f'{f}.c' for f in ('oled_user', 'glitch', 'idle_screens', 'kai_boot', 'layer_anim', 'mod_icons', 'now_playing', 'wpm_graph')), *sorted(KM.glob('screens/*.c'))]
     def lib(n, *flags): subprocess.run([*cc, *flags, '-DIDLE_ALL_SCREENS', '-dynamiclib', *map(str, code), str(t / 'vars.c'), '-o', str(t / f'{n}.dylib')], check=True)
     lib('left', *(['-DDANCE_SIDE_LEFT'] if two else []))

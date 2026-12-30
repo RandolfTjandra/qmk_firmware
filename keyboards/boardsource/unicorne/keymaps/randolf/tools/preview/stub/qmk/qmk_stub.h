@@ -35,4 +35,4 @@ static inline uint8_t  get_oneshot_mods(void) { return 0; }
 static inline uint8_t  get_highest_layer(uint32_t s) { return 0; }
 static inline void     oled_write_raw(const char *b, uint16_t n) { memcpy(stub_oled, b, n); }
 static inline void     transaction_register_rpc(int id, rpc_fn f) { stub_handler = f; }
-static inline bool     transaction_rpc_send(int id, uint8_t n, const void *b) { if (stub_other) stub_other(n, b, 0, 0); return stub_other != 0; }
+static inline bool     transaction_rpc_exec(int id, uint8_t n, const void *b, uint8_t rn, void *r) { if (stub_other) stub_other(n, b, rn, r); return stub_other != 0; }

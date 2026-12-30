@@ -1,9 +1,12 @@
 #pragma once
 #include "choc_screens.h"
-// Which right-screen idle screens are in the rotation (the half-hourly change, and typing "kai"),
+// Which right-screen idle screens are in the rotation (the timed change, and typing "kai"),
 // and the order they play in. false = left out of the firmware, so it takes no space.
-// Rewritten by tools/screens.py when you click Build; editing it by hand is fine too.
+// Rewritten by the screen picker when you click Build; editing it by hand is fine too.
 // Keep at least one screen on, and list every screen exactly once in idle_order.
+// How long a screen stays before the next one comes, in seconds. 0 = until you type "kai".
+// A dance (without its song) plays to its end first, if it hasn't yet.
+#define IDLE_SCREEN_SECONDS 1800
 static const bool idle_screen_on[IDLE_COUNT] = {
     [IDLE_CHIIKAWA] = false,
     [IDLE_ECHO] = true,
