@@ -169,9 +169,17 @@ int main(int c, char **v) {
     check(!dancing() && !followed, "another song: usual screen");
     id ^= 1, song = 30000, position(), run(3000, true, false), check(dancing(), "back to the song");
     helper_gone = true, run(12000, false, false), check(!dancing(), "helper gone for 10 s: usual screen");
-    // without music: "kai" to the dance, then don't touch it
-    stop(), helper_gone = false, run(3000, false, false);
     int frames = mega == IDLE_LIKETHAT ? 3404 : mega == IDLE_DDD ? 4096 : mega == IDLE_LOVEOPTIONS ? 3830 : mega == IDLE_ABRACADABRA ? 3664 : 3760, at = 0, n = 0;
+    // the end of the song: straight to the usual screens
+    helper_gone = false, song = first + frames * 50 - 9000, position(), run(2000, true, false);
+    in_time(run(6000, true, true), "in time up to the end");
+    run(2500, true, false), check(shown(frames - 1) < 0 && !(two && shown_on(true, frames - 1) >= 0), "the dance is over, the song isn't quite: usual screen");
+    stop(), run(1000, false, false), check(shown(frames - 1) < 0 && !(two && shown_on(true, frames - 1) >= 0), "and it doesn't come back when the song ends");
+    song = first + frames * 50 - 5000, position(), run(3500, true, false), check(shown((int)((song - first) / 50)) >= 0, "(near the end again)");
+    stop(), run(1500, false, false), check(shown(frames - 31) < 0 && shown(frames - 30) < 0 && !(two && shown_on(true, frames - 30) >= 0), "a song that ends just before its dance does: usual screen, no 25 s of a still picture");
+    song = 0, position(), run(first + 1500, true, false), in_time(run(5000, true, true), "playing it again starts the dance again");
+    // without music: "kai" to the dance, then don't touch it
+    stop(), run(30000, false, false);
     for (; !idle_screen_on[idle_order[at]]; at++) {}
     for (; idle_order[at] != mega; at = (at + 1) % IDLE_SCREENS) if (idle_screen_on[idle_order[(at + 1) % IDLE_SCREENS]]) n++;
     for (int i = 0; i < n; i++) type(' '), type('k'), type('a'), type('i'), run(1500, false, false);

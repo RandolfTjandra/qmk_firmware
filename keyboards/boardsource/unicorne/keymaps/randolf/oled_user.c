@@ -207,6 +207,7 @@ static uint8_t idle_pos = 0; // where we are in idle_order
 
 // ---- a dance in time with its song (song_dance.h): takes over the right screen while the song plays ----
 static bool dance_skipped = false; // "kai" was typed during the dance: leave it until the song is next started
+static uint8_t dance_over = 0xFF; // the dance that has just played to its end with its song
 static bool dance_held    = false; // the music is paused and the dance stands still (only when it's on both screens)
 
 #if __has_include(<own_dances.h>) // a keyboard with dances of its own: they come before the shared ones
@@ -234,6 +235,25 @@ static const song_dance_t *dance_find(uint32_t id) {
     return song_dance_find(id);
 }
 
+#define DANCE_END_MS 3000 // music that stops this close to the dance's end has finished, not paused
+
+// How long a dance is, in ms. The clip knows (it says when it's on its last frame), so it's looked up there, once per song.
+static int32_t dance_length(uint8_t screen, uint32_t now) {
+    static uint8_t of = 0xFF, frame[GLITCH_BUF_SIZE];
+    static int32_t length;
+    if (screen == of) return length;
+    int32_t lo = 0, hi = 65535 * 50; // still going at lo; over at hi, which no clip gets to
+    while (hi - lo > 1) {
+        int32_t   mid = lo + (hi - lo) / 2;
+        idle_in_t in  = {.t = now, .now = now, .song = true, .song_ms = mid};
+        draw_idle(screen, &in, frame);
+        if (idle_playing) lo = mid;
+        else hi = mid;
+    }
+    of = screen;
+    return length = hi + 50; // (its last frame is there for 50 ms too)
+}
+
 // The screen to dance on and how far into the dance the music is; IDLE_SCREENS if no dance should be showing.
 static uint8_t dance_now(uint32_t now, int32_t *ms) {
     static uint32_t last_id = 0, last_ms = 0;
@@ -243,7 +263,11 @@ static uint8_t dance_now(uint32_t now, int32_t *ms) {
 #ifdef DANCE_SIDE_LEFT
         const song_dance_t *was = last_id && !dance_skipped && np_held(now, &id, &song_ms) ? dance_find(id) : 0;
         if (was && two_sides(dance_screen(was))) {
-            *ms        = (int32_t)song_ms - was->first_ms;
+            *ms = (int32_t)song_ms - was->first_ms;
+            if (*ms >= dance_length(dance_screen(was), now) - DANCE_END_MS) { // the song is over: nothing to wait for
+                dance_over = dance_screen(was);
+                return IDLE_SCREENS;
+            }
             dance_held = true;
             return dance_screen(was);
         }
@@ -255,8 +279,13 @@ static uint8_t dance_now(uint32_t now, int32_t *ms) {
     last_id = id, last_ms = song_ms;
     const song_dance_t *d = dance_find(id);
     if (!d || dance_skipped) return IDLE_SCREENS;
-    *ms = (int32_t)song_ms - d->first_ms;
-    return dance_screen(d);
+    *ms            = (int32_t)song_ms - d->first_ms;
+    uint8_t screen = dance_screen(d);
+    if (screen != IDLE_SCREENS && *ms >= dance_length(screen, now)) { // it has played: the usual screens, even if the song goes on a little
+        dance_over = screen;
+        return IDLE_SCREENS;
+    }
+    return screen;
 }
 
 static bool is_dance(uint8_t screen) {
@@ -392,6 +421,10 @@ void housekeeping_task_user(void) {
     int32_t     ms    = 0;
     uint8_t     on    = dance_now(timer_read32(), &ms);
     uint8_t     dance = on == IDLE_SCREENS ? 0 : dance_held ? 2 : 1;
+    if (dance_over != 0xFF) {
+        if (synced_dance && idle_screen == dance_over) next_idle_screen(); // not the same dance all over again
+        dance_over = 0xFF;
+    }
     bool        wait  = due && !dance && is_dance(idle_screen); // it may finish first: ask the right half whether it has
     if (due && !wait) next_idle_screen();
     uint8_t     show  = dance ? on : idle_screen;
